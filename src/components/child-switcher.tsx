@@ -5,14 +5,16 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useStore } from '@/data/store';
+import { useTheme } from '@/hooks/use-theme';
 
 /** Row of child avatars at the top of a screen; tapping one makes it the active child. */
 export function ChildSwitcher() {
   const { children, activeChild, setActiveChild } = useStore();
+  const theme = useTheme();
 
   if (children.length === 0) {
     return (
-      <ThemedView type="backgroundElement" style={styles.empty}>
+      <ThemedView type="backgroundElement" style={[styles.empty, { borderColor: theme.border }]}>
         <ThemedText type="small">還沒有孩子的檔案。</ThemedText>
         <Link href="/children">
           <ThemedText type="link">先新增一位孩子 →</ThemedText>
@@ -27,9 +29,11 @@ export function ChildSwitcher() {
         const selected = child.id === activeChild?.id;
         return (
           <Pressable key={child.id} onPress={() => setActiveChild(child.id)}>
-            <ThemedView type={selected ? 'backgroundSelected' : 'backgroundElement'} style={styles.chip}>
+            <ThemedView
+              type={selected ? 'backgroundSelected' : 'backgroundControl'}
+              style={[styles.chip, { borderColor: selected ? theme.borderSelected : theme.border }]}>
               <ThemedText>{child.avatar}</ThemedText>
-              <ThemedText type="smallBold" themeColor={selected ? 'text' : 'textSecondary'}>
+              <ThemedText type="smallBold" themeColor={selected ? 'textSelected' : 'textSecondary'}>
                 {child.name}
               </ThemedText>
             </ThemedView>
@@ -49,6 +53,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
     borderRadius: Spacing.five,
+    borderWidth: 1,
   },
-  empty: { padding: Spacing.three, borderRadius: Spacing.three, gap: Spacing.one },
+  empty: { padding: Spacing.three, borderRadius: Spacing.three, borderWidth: 1, gap: Spacing.one },
 });

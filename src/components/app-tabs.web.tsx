@@ -11,6 +11,7 @@ import { Freeze } from 'react-freeze';
 import { Pressable, View, StyleSheet, type PressableProps } from 'react-native';
 
 import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 import { ThemedText } from './themed-text';
 import { ThemedView } from './themed-view';
@@ -48,12 +49,16 @@ const frozenWhenHidden: typeof defaultTabsSlotRender = (descriptor, options) =>
   );
 
 export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps) {
+  const theme = useTheme();
   return (
     <Pressable {...(props as PressableProps)} style={({ pressed }) => pressed && styles.pressed}>
       <ThemedView
-        type={isFocused ? 'backgroundSelected' : 'backgroundElement'}
-        style={styles.tabButtonView}>
-        <ThemedText type="small" themeColor={isFocused ? 'text' : 'textSecondary'}>
+        type={isFocused ? 'backgroundSelected' : 'backgroundControl'}
+        style={[
+          styles.tabButtonView,
+          { borderColor: isFocused ? theme.borderSelected : 'transparent' },
+        ]}>
+        <ThemedText type={isFocused ? 'smallBold' : 'small'} themeColor={isFocused ? 'textSelected' : 'textSecondary'}>
           {children}
         </ThemedText>
       </ThemedView>
@@ -62,9 +67,10 @@ export function TabButton({ children, isFocused, ...props }: TabTriggerSlotProps
 }
 
 export function CustomTabList(props: TabListProps) {
+  const theme = useTheme();
   return (
     <View {...props} style={styles.tabListContainer}>
-      <ThemedView type="backgroundElement" style={styles.innerContainer}>
+      <ThemedView type="backgroundControl" style={[styles.innerContainer, { borderColor: theme.border }]}>
         <ThemedText type="smallBold" style={styles.brandText}>
           小書蟲
         </ThemedText>
@@ -89,8 +95,14 @@ const styles = StyleSheet.create({
   },
   innerContainer: {
     paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.five,
+    paddingHorizontal: Spacing.four,
     borderRadius: Spacing.five,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
     flexDirection: 'row',
     alignItems: 'center',
     flexGrow: 1,
@@ -107,5 +119,6 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.one,
     paddingHorizontal: Spacing.three,
     borderRadius: Spacing.three,
+    borderWidth: 1,
   },
 });
