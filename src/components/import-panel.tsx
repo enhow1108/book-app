@@ -133,9 +133,9 @@ export function ImportPanel() {
 }
 
 const styles = StyleSheet.create({
-  card: { padding: Spacing.three, borderRadius: Spacing.three, gap: Spacing.two },
+  card: { padding: Spacing.three, borderRadius: 8, gap: Spacing.two },
   row: { flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' },
-  preview: { padding: Spacing.three, borderRadius: Spacing.two, gap: Spacing.one },
+  preview: { padding: Spacing.three, borderRadius: 6, gap: Spacing.one },
   importRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   grow: { flex: 1, minWidth: 0 },
 });

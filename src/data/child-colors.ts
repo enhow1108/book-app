@@ -3,16 +3,16 @@
  * The first six are given out in turn, alternating warm and cool, until a parent picks one.
  */
 export const CHILD_COLORS = [
-  { key: 'orange', label: '橘', light: '#FFD9C2', dark: '#3A2418' },
-  { key: 'blue', label: '藍', light: '#C9E2FF', dark: '#162A42' },
-  { key: 'yellow', label: '黃', light: '#FFE9A3', dark: '#3A3010' },
-  { key: 'green', label: '綠', light: '#C8EDD3', dark: '#163222' },
-  { key: 'pink', label: '粉', light: '#FFCFE0', dark: '#3A1626' },
-  { key: 'purple', label: '紫', light: '#DCCFFF', dark: '#261C42' },
-  { key: 'teal', label: '青', light: '#BDEDEA', dark: '#123433' },
-  { key: 'red', label: '紅', light: '#FFC7C2', dark: '#3D1A17' },
-  { key: 'sand', label: '米', light: '#EADBC6', dark: '#2F2719' },
-  { key: 'gray', label: '灰', light: '#D9DCE3', dark: '#24272D' },
+  { key: 'orange', label: '橘', light: '#F3E5DA', dark: '#2E221A' },
+  { key: 'blue', label: '藍', light: '#E3EBF0', dark: '#1B252E' },
+  { key: 'yellow', label: '黃', light: '#F2ECD9', dark: '#2E2A1A' },
+  { key: 'green', label: '綠', light: '#E3ECE4', dark: '#1B291F' },
+  { key: 'pink', label: '粉', light: '#F1E4E7', dark: '#2F1E23' },
+  { key: 'purple', label: '紫', light: '#E9E5F0', dark: '#241F2E' },
+  { key: 'teal', label: '青', light: '#E0ECEB', dark: '#182A2A' },
+  { key: 'red', label: '紅', light: '#F2E3E1', dark: '#301E1D' },
+  { key: 'sand', label: '米', light: '#ECE6DA', dark: '#2A251D' },
+  { key: 'gray', label: '灰', light: '#E6E4DF', dark: '#242321' },
 ] as const;
 
 const DEFAULT_ORDER = 6;

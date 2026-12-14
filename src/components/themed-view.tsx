@@ -11,6 +11,10 @@ export type ThemedViewProps = ViewProps & {
 
 export function ThemedView({ style, lightColor, darkColor, type, ...otherProps }: ThemedViewProps) {
   const theme = useTheme();
+  const surfaceStyle =
+    type === 'backgroundElement'
+      ? { backgroundColor: theme.backgroundElement, borderWidth: 1, borderColor: theme.border }
+      : { backgroundColor: theme[type ?? 'background'] };
 
-  return <View style={[{ backgroundColor: theme[type ?? 'background'] }, style]} {...otherProps} />;
+  return <View style={[surfaceStyle, style]} {...otherProps} />;
 }

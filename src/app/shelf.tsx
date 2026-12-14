@@ -3,7 +3,6 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AddBookForm } from '@/components/add-book-form';
-import { BatchScan } from '@/components/batch-scan';
 import { BookCover } from '@/components/book-cover';
 import { BookDetail } from '@/components/book-detail';
 import { Button, Field } from '@/components/form';
@@ -41,7 +40,6 @@ const SORTS: { value: Sort; label: string }[] = [
 export default function BookshelfScreen() {
   const { children, books, allLogs, library, state } = useStore();
   const [adding, setAdding] = useState(false);
-  const [batch, setBatch] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('recent');
   const [view, setView] = useState<ShelfView>('shelf');
@@ -111,14 +109,10 @@ export default function BookshelfScreen() {
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.header}>
             <ThemedText type="subtitle">全家的書架</ThemedText>
-            <View style={styles.chips}>
-              {!adding ? <Button title="＋ 加一本書" onPress={() => setAdding(true)} /> : null}
-              {!batch ? <Button title="一次掃很多本" onPress={() => setBatch(true)} /> : null}
-            </View>
+            {!adding ? <Button title="＋ 新增書籍" variant="primary" onPress={() => setAdding(true)} /> : null}
           </View>
 
           {adding ? <AddBookForm onClose={() => setAdding(false)} /> : null}
-          {batch ? <BatchScan onClose={() => setBatch(false)} /> : null}
 
           {books.length > 0 ? (
             <View style={styles.stats}>
@@ -130,7 +124,7 @@ export default function BookshelfScreen() {
 
           {books.length === 0 ? (
             <ThemedText themeColor="textSecondary">
-              書架還是空的，按「＋ 加一本書」開始吧。
+              書架還是空的，按「＋ 新增書籍」開始吧。
             </ThemedText>
           ) : (
             <>
@@ -245,7 +239,7 @@ const styles = StyleSheet.create({
   },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Spacing.two },
   stats: { flexDirection: 'row', gap: Spacing.two },
-  stat: { flex: 1, alignItems: 'center', padding: Spacing.two, borderRadius: Spacing.three },
+  stat: { flex: 1, alignItems: 'center', padding: Spacing.two, borderRadius: 8 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: Spacing.two },
   grow: { flex: 1, minWidth: 0 },
@@ -254,6 +248,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.three,
     padding: Spacing.two,
-    borderRadius: Spacing.three,
+    borderRadius: 8,
   },
 });

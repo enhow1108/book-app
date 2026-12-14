@@ -47,9 +47,9 @@ type Store = {
   updateBook: (id: string, patch: Partial<Omit<Book, 'id' | 'childId'>>) => void;
   /** Takes the book off the active child's shelf, with that child's logs of it. */
   removeBook: (id: string) => void;
-  addLog: (log: Omit<ReadingLog, 'id' | 'childId'>) => void;
-  /** Adds (or with -1 removes) one read of a book today, done in the given way, for the active child. */
-  changeReadsToday: (bookId: string, delta: 1 | -1, mode: ReadingMode, date?: string) => void;
+  addLog: (log: Omit<ReadingLog, 'id' | 'childId'>, childIds?: string[]) => void;
+  /** Adds (or with -1 removes) one read of a book today, done in the given way, for the chosen child(ren) or active child. */
+  changeReadsToday: (bookId: string, delta: 1 | -1, mode: ReadingMode, date?: string, childIds?: string[]) => void;
   /** Changes a reading log, e.g. fixes its date, child, way of reading or count. */
   updateLog: (id: string, patch: Partial<Pick<ReadingLog, 'date' | 'childId' | 'mode' | 'times' | 'note'>>) => void;
   removeLog: (id: string) => void;
@@ -340,18 +340,32 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
           [id],
         );
       }),
-    addLog: (log) =>
-      setState((s) =>
-        s.activeChildId
-          ? onShelf(
-              { ...s, logs: [{ ...log, id: newId(), childId: s.activeChildId }, ...s.logs] },
-              s.activeChildId,
-              log.bookId,
-            )
-          : s,
-      ),
-    changeReadsToday: (bookId, delta, mode, date) =>
-      setState((s) => (s.activeChildId ? addReadsToday(s, s.activeChildId, bookId, mode, delta, date) : s)),
+    addLog: (log, childIds) =>
+      setState((s) => {
+        const targets = (childIds ?? (s.activeChildId ? [s.activeChildId] : [])).filter(
+          (id, i, arr) => arr.indexOf(id) === i && s.children.some((c) => c.id === id),
+        );
+        if (!targets.length) return s;
+        let next = s;
+        for (const childId of targets) {
+          next = onShelf(
+            { ...next, logs: [{ ...log, id: newId(), childId }, ...next.logs] },
+            childId,
+            log.bookId,
+          );
+        }
+        return next;
+      }),
+    changeReadsToday: (bookId, delta, mode, date, childIds) =>
+      setState((s) => {
+        const targets = (childIds ?? (s.activeChildId ? [s.activeChildId] : [])).filter(
+          (id, i, arr) => arr.indexOf(id) === i && s.children.some((c) => c.id === id),
+        );
+        if (!targets.length) return s;
+        let next = s;
+        for (const childId of targets) next = addReadsToday(next, childId, bookId, mode, delta, date);
+        return next;
+      }),
     updateLog: (id, patch) =>
       setState((s) => {
         const log = s.logs.find((l) => l.id === id);
@@ -462,8 +476,10 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
           const same = changed.get(found.id) ?? added.find((b) => b.id === found.id) ?? found;
           // A scanned barcode the book wasn't known by is remembered, so the next scan finds it.
           const coded = bookCodes(book).reduce((b, code) => withCode(b, code), same);
-          if ((!same.coverUrl && book.coverUrl) || coded !== same) {
-            const filled = { ...coded, coverUrl: same.coverUrl ?? book.coverUrl };
+          const coverUrl = same.coverUrl ?? book.coverUrl;
+          const author = same.author || book.author;
+          if (coverUrl !== same.coverUrl || author !== same.author || coded !== same) {
+            const filled = { ...coded, coverUrl, author };
             const i = added.indexOf(same);
             if (i >= 0) added[i] = filled;
             else changed.set(same.id, filled);

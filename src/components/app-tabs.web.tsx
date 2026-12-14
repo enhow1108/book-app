@@ -86,7 +86,7 @@ export function CustomTabList(props: TabListProps) {
   const { width } = useWindowDimensions();
   const compact = width < 480;
   const glassStyle = {
-    backgroundColor: dark ? 'rgba(26, 29, 36, 0.88)' : 'rgba(255, 255, 255, 0.88)',
+    backgroundColor: dark ? 'rgba(36, 33, 30, 0.92)' : 'rgba(252, 251, 248, 0.92)',
     backdropFilter: 'blur(16px)',
     WebkitBackdropFilter: 'blur(16px)',
   } as unknown as ViewStyle;
@@ -103,7 +103,6 @@ export function CustomTabList(props: TabListProps) {
         ]}>
         {!compact ? (
           <View style={styles.brandRow}>
-            <ThemedText aria-hidden={true}>🐛</ThemedText>
             <ThemedText type="smallBold" style={styles.brandText}>
               小書蟲
             </ThemedText>
@@ -131,13 +130,13 @@ const styles = StyleSheet.create({
   innerContainer: {
     paddingVertical: Spacing.one + 2,
     paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.five,
+    borderRadius: 10,
     borderWidth: 1,
-    shadowColor: '#000',
-    shadowOpacity: 0.14,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
+    shadowColor: '#2B2926',
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
     flexDirection: 'row',
     alignItems: 'center',
     flexGrow: 1,
@@ -156,7 +155,7 @@ const styles = StyleSheet.create({
     paddingLeft: Spacing.two,
   },
   brandText: {
-    letterSpacing: 0.5,
+    letterSpacing: 1.5,
   },
   pressed: {
     opacity: 0.7,
@@ -171,7 +170,7 @@ const styles = StyleSheet.create({
     gap: Spacing.one,
     paddingVertical: Spacing.one + 2,
     paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.four,
+    borderRadius: 6,
     borderWidth: 1,
   },
   compactTabButtonView: {

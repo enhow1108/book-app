@@ -18,6 +18,7 @@ import { useTheme } from '@/hooks/use-theme';
 const PRIMARY_EXACT = new Set([
   '打卡',
   '＋ 加一本書',
+  '＋ 新增書籍',
   '加入全家書架',
   '確認匯入',
   '確認還原',
@@ -164,16 +165,16 @@ const styles = StyleSheet.create({
   field: {
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
-    borderRadius: Spacing.two,
+    borderRadius: 6,
     borderWidth: 1,
-    fontSize: 16,
+    fontSize: 15,
   },
   fieldWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingLeft: Spacing.three,
     paddingRight: Spacing.two,
-    borderRadius: Spacing.two,
+    borderRadius: 6,
     borderWidth: 1,
     gap: Spacing.two,
   },
@@ -181,7 +182,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     paddingVertical: Spacing.two,
-    fontSize: 16,
+    fontSize: 15,
     outlineWidth: 0,
   } as unknown as TextStyle,
   clearButton: {
@@ -198,7 +199,7 @@ const styles = StyleSheet.create({
   button: {
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
-    borderRadius: Spacing.two,
+    borderRadius: 6,
     borderWidth: 1,
     alignItems: 'center',
   },

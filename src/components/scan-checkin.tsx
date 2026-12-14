@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { BookCover } from '@/components/book-cover';
-import { dayLabel } from '@/components/day-picker';
+import { DayPicker, dayLabel } from '@/components/day-picker';
 import { Button, Field } from '@/components/form';
 import { IsbnScanner } from '@/components/isbn-scanner';
 import { ThemedText } from '@/components/themed-text';
@@ -39,51 +39,34 @@ const STATUS_TEXT: Record<CheckinItem['status'], string> = {
 };
 
 /**
- * Unified 1-to-many check-in card: add one or more books by scanning barcodes (continuous camera),
- * typing ISBNs/barcodes, picking from the family shelf, or typing new titles — then pick one or more
- * children and how they read to log them all at once.
+ * Unified 1-to-many check-in card: pick the date, add one or more books by scanning barcodes
+ * (continuous camera), typing ISBNs/barcodes, picking from the family shelf, or typing new titles —
+ * then pick one or more children and how they read to log them all at once.
  */
 export function ScanCheckin({
   date,
+  onDateChange,
+  selectedChildIds,
+  onToggleChild,
   mode,
   onModeChange,
 }: {
-  date?: string;
+  date: string;
+  onDateChange: (date: string) => void;
+  selectedChildIds: string[];
+  onToggleChild: (id: string) => void;
   mode: ReadingMode;
   onModeChange: (mode: ReadingMode) => void;
 }) {
   const theme = useTheme();
-  const { children, activeChild, library, checkInBooks } = useStore();
+  const { children, library, checkInBooks } = useStore();
   const [input, setInput] = useState('');
   const [items, setItems] = useState<CheckinItem[]>([]);
   const [scanning, setScanning] = useState(false);
-  // One or more children can be picked; follows the top child switcher until customised.
-  const [childIds, setChildIds] = useState<string[]>();
   const [done, setDone] = useState<string>();
   const pendingCodes = useRef(new Set<string>());
-  const prevActiveId = useRef(activeChild?.id);
-  const fromCheckIn = useRef(false);
 
-  useEffect(() => {
-    if (activeChild?.id === prevActiveId.current) return;
-    prevActiveId.current = activeChild?.id;
-    if (fromCheckIn.current) {
-      fromCheckIn.current = false;
-      return;
-    }
-    setChildIds(undefined);
-  }, [activeChild?.id]);
-
-  const who = childIds
-    ? children.filter((c) => childIds.includes(c.id))
-    : activeChild
-      ? [activeChild]
-      : [];
-
-  function toggleChild(id: string) {
-    const ids = who.map((c) => c.id);
-    setChildIds(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
-  }
+  const who = children.filter((c) => selectedChildIds.includes(c.id));
 
   const trimmed = input.trim();
   const codeInput = looksLikeCode(trimmed);
@@ -181,8 +164,6 @@ export function ScanCheckin({
 
   function onCheckIn() {
     if (!ready.length || !who.length || looking) return;
-    const nextActiveId = activeChild && who.some((c) => c.id === activeChild.id) ? activeChild.id : who[0].id;
-    if (nextActiveId !== activeChild?.id) fromCheckIn.current = true;
     const newCount = ready.filter((r) => !findSameBook(library, r.book)).length;
     const blankCount = items.filter((i) => !i.book.title.trim()).length;
     const totalReads = ready.reduce((sum, r) => sum + r.times, 0);
@@ -210,20 +191,32 @@ export function ScanCheckin({
   return (
     <ThemedView type="backgroundElement" style={styles.card}>
       <ThemedText type="smallBold">掃描／輸入打卡</ThemedText>
-      <ThemedText type="small" themeColor="textSecondary">
-        可掃描條碼或輸入書名，一次打一本或多本。
-      </ThemedText>
-      <View style={styles.row}>
-        <Field
-          style={styles.grow}
-          placeholder="ISBN、條碼或書名"
-          value={input}
-          onChangeText={setInput}
-          onSubmitEditing={onAddInput}
-          returnKeyType="done"
-        />
-        <Button title="掃描" onPress={() => setScanning(true)} />
-        <Button title="加入" onPress={onAddInput} disabled={!trimmed} />
+
+      <View style={styles.section}>
+        <ThemedText type="small" themeColor="textSecondary">
+          打卡日期
+        </ThemedText>
+        <DayPicker day={date} onChange={onDateChange} />
+      </View>
+
+      <View style={[styles.divider, { backgroundColor: theme.border }]} />
+
+      <View style={styles.section}>
+        <ThemedText type="small" themeColor="textSecondary">
+          書本（可掃描條碼或輸入書名，一本到多本）
+        </ThemedText>
+        <View style={styles.row}>
+          <Field
+            style={styles.grow}
+            placeholder="ISBN、條碼或書名"
+            value={input}
+            onChangeText={setInput}
+            onSubmitEditing={onAddInput}
+            returnKeyType="done"
+          />
+          <Button title="掃描" onPress={() => setScanning(true)} />
+          <Button title="加入" onPress={onAddInput} disabled={!trimmed} />
+        </View>
       </View>
 
       {typedTitle ? (
@@ -336,7 +329,7 @@ export function ScanCheckin({
         </View>
       ) : null}
 
-      <View style={styles.fields}>
+      <View style={styles.section}>
         <ThemedText type="small" themeColor="textSecondary">
           {children.length > 1 ? '誰讀的？（可選一個或多個孩子）' : '誰讀的？'}
         </ThemedText>
@@ -346,7 +339,7 @@ export function ScanCheckin({
               key={c.id}
               title={`${c.avatar} ${c.name}`}
               selected={who.some((w) => w.id === c.id)}
-              onPress={() => toggleChild(c.id)}
+              onPress={() => onToggleChild(c.id)}
             />
           ))}
         </View>
@@ -357,7 +350,7 @@ export function ScanCheckin({
         ) : null}
       </View>
 
-      <View style={styles.fields}>
+      <View style={styles.section}>
         <ThemedText type="small" themeColor="textSecondary">
           怎麼讀？
         </ThemedText>
@@ -424,10 +417,12 @@ function Suggestions({ books, onPick }: { books: LibraryBook[]; onPick: (book: L
 }
 
 const styles = StyleSheet.create({
-  card: { padding: Spacing.three, borderRadius: Spacing.three, gap: Spacing.two },
+  card: { padding: Spacing.three, borderRadius: 8, gap: Spacing.three },
+  section: { gap: Spacing.two },
+  divider: { height: 1 },
   itemCard: {
     padding: Spacing.two,
-    borderRadius: Spacing.two,
+    borderRadius: 6,
     borderWidth: 1,
     gap: Spacing.two,
   },
@@ -447,7 +442,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
     padding: Spacing.one,
-    borderRadius: Spacing.two,
+    borderRadius: 6,
     borderWidth: 1,
   },
 });

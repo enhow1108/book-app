@@ -1,8 +1,8 @@
+import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ChildSwitcher } from '@/components/child-switcher';
 import { Button, Field } from '@/components/form';
 import { BackupPanel } from '@/components/backup-panel';
 import { ImportPanel } from '@/components/import-panel';
@@ -19,14 +19,15 @@ const PAGE = 20;
 const BOOKS_PER_GROUP = 8;
 
 export default function HistoryScreen() {
-  const tint = useChildTint();
-  const { activeChild, children, library, logs, allLogs } = useStore();
+  const childTint = useChildTint();
+  const { activeChild, children, library, logs, allLogs, setActiveChild } = useStore();
   const [family, setFamily] = useState(false);
   const [view, setView] = useState<'timeline' | 'books'>('timeline');
   const [period, setPeriod] = useState<Period>('month');
   const [shown, setShown] = useState(PAGE);
   const [search, setSearch] = useState('');
 
+  const tint = family ? undefined : childTint;
   const scopeLogs = family ? allLogs : logs;
   const groups = useMemo(() => groupHistory(scopeLogs, library, period), [scopeLogs, library, period]);
   const stats = useMemo(() => bookStats(scopeLogs), [scopeLogs]);
@@ -57,13 +58,31 @@ export default function HistoryScreen() {
       <SafeAreaView style={styles.safeArea}>
         <ScrollView contentContainerStyle={styles.content}>
           <ThemedText type="subtitle">閱讀紀錄</ThemedText>
-          <ChildSwitcher />
-          {children.length > 1 ? (
+          {children.length === 0 ? (
+            <ThemedView type="backgroundElement" style={styles.card}>
+              <ThemedText type="small">還沒有孩子的檔案。</ThemedText>
+              <Link href="/children">
+                <ThemedText type="link">先新增一位孩子 →</ThemedText>
+              </Link>
+            </ThemedView>
+          ) : (
             <View style={styles.chips}>
-              <Button title={`只看${activeChild?.name ?? ''}`} selected={!family} onPress={pick(() => setFamily(false))} />
-              <Button title="全家" selected={family} onPress={pick(() => setFamily(true))} />
+              {children.map((child) => (
+                <Button
+                  key={child.id}
+                  title={child.name}
+                  selected={!family && child.id === activeChild?.id}
+                  onPress={pick(() => {
+                    setFamily(false);
+                    setActiveChild(child.id);
+                  })}
+                />
+              ))}
+              {children.length > 1 ? (
+                <Button title="全家" selected={family} onPress={pick(() => setFamily(true))} />
+              ) : null}
             </View>
-          ) : null}
+          )}
 
           {scopeLogs.length > 0 ? (
             <>
@@ -198,10 +217,10 @@ const styles = StyleSheet.create({
     paddingBottom: BottomTabInset + Spacing.four,
   },
   stats: { flexDirection: 'row', gap: Spacing.two },
-  stat: { flex: 1, alignItems: 'center', padding: Spacing.two, borderRadius: Spacing.three },
+  stat: { flex: 1, alignItems: 'center', padding: Spacing.two, borderRadius: 8 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  card: { padding: Spacing.three, borderRadius: Spacing.three, gap: Spacing.one },
+  card: { padding: Spacing.three, borderRadius: 8, gap: Spacing.one },
   line: { flexDirection: 'row', gap: Spacing.two },
   grow: { flex: 1, minWidth: 0 },
-  bookRow: { padding: Spacing.two, borderRadius: Spacing.two, gap: 2 },
+  bookRow: { padding: Spacing.two, borderRadius: 6, gap: 2 },
 });

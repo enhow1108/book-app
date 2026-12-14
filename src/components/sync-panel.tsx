@@ -162,7 +162,7 @@ export function SyncPanel() {
 }
 
 const styles = StyleSheet.create({
-  card: { padding: Spacing.three, borderRadius: Spacing.three, gap: Spacing.two },
+  card: { padding: Spacing.three, borderRadius: 8, gap: Spacing.two },
   row: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.two },
   grow: { flex: 1 },

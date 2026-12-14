@@ -265,7 +265,7 @@ const styles = StyleSheet.create({
   title: { textAlign: 'center' },
   edit: { alignSelf: 'stretch', gap: Spacing.two },
   row: { flexDirection: 'row', gap: Spacing.two, justifyContent: 'center', flexWrap: 'wrap' },
-  card: { padding: Spacing.three, borderRadius: Spacing.three, gap: Spacing.two, alignItems: 'center' },
+  card: { padding: Spacing.three, borderRadius: 8, gap: Spacing.two, alignItems: 'center' },
   history: { alignItems: 'stretch' },
   historyRow: { flexDirection: 'row', gap: Spacing.two },
   historyDate: { minWidth: 120 },

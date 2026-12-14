@@ -64,7 +64,7 @@ export function ReadingCalendar({
   const monthBooks = new Set(monthDays.flatMap((d) => days.get(d)!.map((b) => b.book.id))).size;
   const monthReads = monthDays.reduce((sum, d) => sum + days.get(d)!.reduce((s, b) => s + b.times, 0), 0);
 
-  const cellWidth = Math.floor(width / 7);
+  const cellWidth = Math.floor(Math.max(0, width - 2) / 7);
   const coverWidth = Math.max(16, Math.floor(cellWidth * 0.5));
 
   function shift(delta: number) {
@@ -189,25 +189,25 @@ const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    borderRadius: Spacing.three,
+    borderRadius: 8,
     paddingVertical: Spacing.two,
   },
   weekday: { alignItems: 'center', paddingBottom: Spacing.one },
   cell: { padding: 2 },
   cellInner: {
     flex: 1,
-    borderRadius: Spacing.two,
+    borderRadius: 6,
     alignItems: 'center',
     paddingTop: 2,
     overflow: 'hidden',
   },
-  today: { borderWidth: 1.5, borderColor: '#E8846B' },
+  today: { borderWidth: 1.5, borderColor: '#8C2D3B' },
   stack: { width: '100%', alignItems: 'center' },
   stacked: {
     position: 'absolute',
     marginLeft: '12%',
-    shadowColor: '#000',
-    shadowOpacity: 0.25,
+    shadowColor: '#2B2926',
+    shadowOpacity: 0.18,
     shadowRadius: 2,
     shadowOffset: { width: 1, height: 1 },
     elevation: 2,
@@ -216,15 +216,15 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 2,
     bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    borderRadius: 8,
+    backgroundColor: 'rgba(43,41,38,0.65)',
+    borderRadius: 6,
     paddingHorizontal: 4,
     zIndex: 10,
   },
   moreText: { color: 'white', fontSize: 10, lineHeight: 14 },
   dayCard: {
     padding: Spacing.three,
-    borderRadius: Spacing.three,
+    borderRadius: 8,
     gap: Spacing.two,
   },
   dayRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
