@@ -8,6 +8,7 @@ import { newestFirst, toDayKey } from './dates';
 import type { ImportPlan } from './importer';
 import {
   allRows,
+  bookCodes,
   bookFinder,
   diffStates,
   EMPTY_STATE,
@@ -58,10 +59,23 @@ type Store = {
    */
   checkIn: (input: { book: NewBook; childId: string; mode: ReadingMode; times: number; date?: string }) => void;
   /**
-   * Adds a pile of scanned books to the family shelf at once; books the family has are not added twice.
-   * With `read`, each book is also checked in once for that child.
+   * Logs one or more books (each with its own read count) for one or more children at once.
+   * Books the family doesn't have yet join the family shelf first; new barcodes and details are remembered.
    */
-  addBooks: (books: NewBook[], read?: { childId: string; mode: ReadingMode; date?: string }) => void;
+  checkInBooks: (input: {
+    items: { book: NewBook; times: number }[];
+    childIds: string[];
+    mode: ReadingMode;
+    date?: string;
+  }) => void;
+  /**
+   * Adds a pile of scanned books to the family shelf at once; books the family has are not added twice.
+   * With `read`, each book is also checked in once for the chosen child(ren).
+   */
+  addBooks: (
+    books: NewBook[],
+    read?: { childId?: string; childIds?: string[]; mode: ReadingMode; date?: string },
+  ) => void;
   applyImport: (plan: ImportPlan) => void;
   undoImport: (id: string) => void;
   /** Adds back what a backup file has and the app doesn't. */
@@ -371,9 +385,66 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
             : [library, ...s.books];
         return addReadsToday({ ...s, books, activeChildId: childId }, childId, library.id, mode, times, date);
       }),
+    checkInBooks: ({ items, childIds, mode, date }) =>
+      setState((s) => {
+        const validChildren = childIds.filter(
+          (id, i, arr) => arr.indexOf(id) === i && s.children.some((c) => c.id === id),
+        );
+        const validItems = items.filter((item) => item.times >= 1 && item.book.title.trim());
+        if (!validChildren.length || !validItems.length) return s;
+
+        const finder = bookFinder(s.books);
+        const changed = new Map<string, LibraryBook>();
+        const added: LibraryBook[] = [];
+        const readsByBook = new Map<string, number>();
+
+        for (const { book, times } of validItems) {
+          const cleanBook: NewBook = { ...book, title: book.title.trim(), author: book.author.trim() };
+          const found = finder.find(cleanBook);
+          let id: string;
+          if (!found) {
+            const created: LibraryBook = { ...cleanBook, id: newId(), addedAt: new Date().toISOString() };
+            added.unshift(created);
+            finder.add(created);
+            id = created.id;
+          } else {
+            const same = changed.get(found.id) ?? added.find((b) => b.id === found.id) ?? found;
+            const coded = bookCodes(cleanBook).reduce((b, code) => withCode(b, code), same);
+            const coverUrl = same.coverUrl ?? cleanBook.coverUrl;
+            const author = same.author || cleanBook.author;
+            if (coverUrl !== same.coverUrl || author !== same.author || coded !== same) {
+              const filled = { ...coded, coverUrl, author };
+              const i = added.indexOf(same);
+              if (i >= 0) added[i] = filled;
+              else changed.set(same.id, filled);
+            }
+            id = same.id;
+          }
+          readsByBook.set(id, (readsByBook.get(id) ?? 0) + times);
+        }
+
+        const books =
+          added.length || changed.size
+            ? [...added, ...(changed.size ? s.books.map((b) => changed.get(b.id) ?? b) : s.books)]
+            : s.books;
+        const activeChildId =
+          s.activeChildId && validChildren.includes(s.activeChildId) ? s.activeChildId : validChildren[0];
+        let next: State = { ...s, books, activeChildId };
+        for (const childId of validChildren) {
+          for (const [bookId, times] of readsByBook) {
+            next = addReadsToday(next, childId, bookId, mode, times, date);
+          }
+        }
+        return next;
+      }),
     addBooks: (newBooks, read) =>
       setState((s) => {
-        if (read && !s.children.some((c) => c.id === read.childId)) return s;
+        const readChildIds = read
+          ? (read.childIds ?? (read.childId ? [read.childId] : [])).filter(
+              (id, i, arr) => arr.indexOf(id) === i && s.children.some((c) => c.id === id),
+            )
+          : [];
+        if (read && !readChildIds.length) return s;
         const finder = bookFinder(s.books);
         // Family books given a cover they lacked, and new ones; the rest of the library is left as it is.
         const changed = new Map<string, LibraryBook>();
@@ -390,7 +461,7 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
           }
           const same = changed.get(found.id) ?? added.find((b) => b.id === found.id) ?? found;
           // A scanned barcode the book wasn't known by is remembered, so the next scan finds it.
-          const coded = withCode(same, book.isbn);
+          const coded = bookCodes(book).reduce((b, code) => withCode(b, code), same);
           if ((!same.coverUrl && book.coverUrl) || coded !== same) {
             const filled = { ...coded, coverUrl: same.coverUrl ?? book.coverUrl };
             const i = added.indexOf(same);
@@ -399,11 +470,17 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
           }
           ids.push(same.id);
         }
-        const books = [...added, ...(changed.size ? s.books.map((b) => changed.get(b.id) ?? b) : s.books)];
+        const books =
+          added.length || changed.size
+            ? [...added, ...(changed.size ? s.books.map((b) => changed.get(b.id) ?? b) : s.books)]
+            : s.books;
         let next: State = { ...s, books };
-        if (read) {
-          next.activeChildId = read.childId;
-          for (const id of new Set(ids)) next = addReadsToday(next, read.childId, id, read.mode, 1, read.date);
+        if (read && readChildIds.length) {
+          next.activeChildId =
+            s.activeChildId && readChildIds.includes(s.activeChildId) ? s.activeChildId : readChildIds[0];
+          for (const childId of readChildIds) {
+            for (const id of new Set(ids)) next = addReadsToday(next, childId, id, read.mode, 1, read.date);
+          }
         }
         return next;
       }),

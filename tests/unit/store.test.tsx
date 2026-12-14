@@ -320,3 +320,46 @@ test('a barcode scanned for a family book it was not known by is remembered for 
   expect(bookCodes(result.current.library.find((b) => b.id === 'ed1')!)).toContain('4910123450650');
   expect(result.current.library).toHaveLength(2);
 });
+
+test('checkInBooks logs one or more books with per-book counts for multiple children at once', async () => {
+  const { result } = await openStore(
+    state({ ...twoKids, books: [book('b1', '月亮晚安', { isbn: '9780000000011' })] }),
+  );
+  await act(() =>
+    result.current.checkInBooks({
+      items: [
+        { book: { title: '月亮晚安', author: '', language: 'zh', isbn: '9780000000011', codes: ['4910123450650'] }, times: 2 },
+        { book: { title: '手寫繪本', author: '作者', language: 'zh' }, times: 1 },
+      ],
+      childIds: ['k1', 'k2'],
+      mode: 'together',
+      date: '2026-10-20',
+    }),
+  );
+  expect(result.current.activeChild?.id).toBe('k1');
+  expect(result.current.library).toHaveLength(2);
+  expect(bookCodes(result.current.library.find((b) => b.id === 'b1')!)).toContain('4910123450650');
+  expect(result.current.allLogs).toHaveLength(4);
+  const k1Logs = result.current.allLogs.filter((l) => l.childId === 'k1');
+  const k2Logs = result.current.allLogs.filter((l) => l.childId === 'k2');
+  expect(reads(k1Logs)).toBe(3);
+  expect(reads(k2Logs)).toBe(3);
+  expect(result.current.allLogs.every((l) => l.mode === 'together' && l.date === '2026-10-20')).toBe(true);
+});
+
+test('addBooks can check in scanned books for multiple children at once', async () => {
+  const { result } = await openStore(twoKids);
+  await act(() =>
+    result.current.addBooks(
+      [
+        { title: '書一', author: '', language: 'zh', isbn: '9780000000011' },
+        { title: '書二', author: '', language: 'zh', isbn: '9780000000028' },
+      ],
+      { childIds: ['k1', 'k2'], mode: 'mom' },
+    ),
+  );
+  expect(result.current.allLogs).toHaveLength(4);
+  expect(reads(result.current.allLogs.filter((l) => l.childId === 'k1'))).toBe(2);
+  expect(reads(result.current.allLogs.filter((l) => l.childId === 'k2'))).toBe(2);
+});
+

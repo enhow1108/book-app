@@ -74,7 +74,7 @@ export function IsbnScanner({ onScanned, onClose, continuous, children }: {
     <Modal animationType="slide" onRequestClose={onClose}>
       <ThemedView style={styles.container}>
         <SafeAreaView style={styles.safeArea}>
-          <ThemedText type="subtitle">{continuous ? '一本接一本掃' : '掃描書的條碼'}</ThemedText>
+          <ThemedText type="subtitle">{continuous ? '掃描書的條碼（可連續掃）' : '掃描書的條碼'}</ThemedText>
           {insecureWeb ? (
             <Message text="瀏覽器只允許 HTTPS 網址使用相機。請改用 HTTPS 網址開啟，或手動輸入 ISBN。" />
           ) : !permission ? null : !permission.granted ? (
@@ -96,7 +96,7 @@ export function IsbnScanner({ onScanned, onClose, continuous, children }: {
           )}
           {continuous ? (
             <ThemedText type="small" themeColor="textSecondary">
-              框線變綠就是掃到了，換下一本。掃完按「完成」。
+              框線變綠就是掃到了，可繼續掃下一本；掃完按「完成」。
             </ThemedText>
           ) : (
             <ThemedText type="small" themeColor="textSecondary">
@@ -104,7 +104,7 @@ export function IsbnScanner({ onScanned, onClose, continuous, children }: {
             </ThemedText>
           )}
           {children ? <View style={styles.extra}>{children}</View> : null}
-          <Button title={continuous ? '完成' : '取消'} onPress={onClose} />
+          <Button title={continuous ? '完成' : '取消'} variant={continuous ? 'primary' : 'default'} onPress={onClose} />
         </SafeAreaView>
       </ThemedView>
     </Modal>

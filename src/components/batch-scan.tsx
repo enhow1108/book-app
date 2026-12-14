@@ -26,14 +26,14 @@ const STATUS_TEXT: Record<ScanItem['status'], string> = {
 
 /**
  * Scan a pile of books one after another with the camera left open, then add them all to the family shelf
- * in one go, and if wanted check them all in for one child too.
+ * in one go, and if wanted check them all in for one or more children too.
  */
 export function BatchScan({ onClose, date }: { onClose: () => void; date?: string }) {
   const { children, library, addBooks } = useStore();
   const [items, setItems] = useState<ScanItem[]>([]);
   const [typed, setTyped] = useState('');
   const [scanning, setScanning] = useState(false);
-  const [childId, setChildId] = useState<string>();
+  const [childIds, setChildIds] = useState<string[]>([]);
   const [mode, setMode] = useState<ReadingMode>('self');
   const [done, setDone] = useState<string>();
 
@@ -75,16 +75,24 @@ export function BatchScan({ onClose, date }: { onClose: () => void; date?: strin
     lookUp(code);
   }
 
+  const pickedChildren = children.filter((c) => childIds.includes(c.id));
+
+  function toggleChild(id: string) {
+    setChildIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  }
+
   function onAdd() {
     const books = readyBooks(items);
-    const child = children.find((c) => c.id === childId);
-    addBooks(books, child ? { childId: child.id, mode, date } : undefined);
+    addBooks(
+      books,
+      pickedChildren.length ? { childIds: pickedChildren.map((c) => c.id), mode, date } : undefined,
+    );
     const had = books.filter((b) => findSameBook(library, b)).length;
     const skipped = items.length - books.length;
     setDone(
       [
-        child
-          ? `已幫${child.name}記上 ${books.length} 本${modeLabel(mode)}，新書也加進全家書架了。`
+        pickedChildren.length
+          ? `已幫${pickedChildren.map((c) => c.name).join('、')}記上 ${books.length} 本${modeLabel(mode)}，新書也加進全家書架了。`
           : `已把 ${books.length} 本加進全家書架${had ? `（${had} 本本來就有）` : ''}。`,
         skipped ? `${skipped} 本沒有書名或重複，沒有加入。` : '',
       ].join(''),
@@ -94,7 +102,6 @@ export function BatchScan({ onClose, date }: { onClose: () => void; date?: strin
 
   const ready = readyBooks(items).length;
   const looking = items.some((i) => i.status === 'looking');
-  const child = children.find((c) => c.id === childId);
 
   return (
     <ThemedView type="backgroundElement" style={styles.card}>
@@ -103,7 +110,7 @@ export function BatchScan({ onClose, date }: { onClose: () => void; date?: strin
         <Button title="收起" onPress={onClose} />
       </View>
       <ThemedText type="small" themeColor="textSecondary">
-        相機會一直開著，一本接一本掃條碼；掃完再一次加進全家書架，也可以順便幫一個孩子打卡。
+        相機會一直開著，一本接一本掃條碼；掃完再一次加進全家書架，也可以順便幫孩子打卡。
       </ThemedText>
       <View style={styles.row}>
         <Button title="開始掃描" onPress={() => setScanning(true)} />
@@ -198,20 +205,20 @@ export function BatchScan({ onClose, date }: { onClose: () => void; date?: strin
           ))}
 
           <ThemedText type="small" themeColor="textSecondary">
-            要順便打卡嗎？
+            要順便打卡嗎？（可選一個或多個孩子）
           </ThemedText>
           <View style={styles.chips}>
-            <Button title="只加進書架" selected={!child} onPress={() => setChildId(undefined)} />
+            <Button title="只加進書架" selected={pickedChildren.length === 0} onPress={() => setChildIds([])} />
             {children.map((c) => (
               <Button
                 key={c.id}
                 title={`${c.avatar} ${c.name}`}
-                selected={c.id === child?.id}
-                onPress={() => setChildId(c.id)}
+                selected={childIds.includes(c.id)}
+                onPress={() => toggleChild(c.id)}
               />
             ))}
           </View>
-          {child ? (
+          {pickedChildren.length > 0 ? (
             <View style={styles.chips}>
               {READING_MODES.map((m) => (
                 <Button key={m.value} title={m.label} selected={mode === m.value} onPress={() => setMode(m.value)} />
@@ -220,7 +227,12 @@ export function BatchScan({ onClose, date }: { onClose: () => void; date?: strin
           ) : null}
           <View style={styles.row}>
             <Button
-              title={child ? `幫${child.name}打卡 ${ready} 本` : `加入全家書架（${ready} 本）`}
+              title={
+                pickedChildren.length > 0
+                  ? `幫${pickedChildren.map((c) => c.name).join('、')}打卡 ${ready} 本`
+                  : `加入全家書架（${ready} 本）`
+              }
+              variant="primary"
               onPress={onAdd}
               disabled={!ready || looking}
             />

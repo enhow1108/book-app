@@ -13,7 +13,7 @@ import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { booksThisMonth, currentStreak, readCount, recentBooks, toDayKey } from '@/data/dates';
 import { bookStats } from '@/data/history';
-import { modeLabel, READING_MODES } from '@/data/status';
+import { modeLabel } from '@/data/status';
 import { useStore } from '@/data/store';
 import { useChildTint } from '@/hooks/use-child-tint';
 import type { ReadingMode } from '@/data/types';
@@ -83,24 +83,13 @@ export default function CheckinScreen() {
             <ThemedText type="smallBold">打卡日期</ThemedText>
             <DayPicker day={day} onChange={setDay} />
           </ThemedView>
-          <ScanCheckin date={day} />
+          <ScanCheckin date={day} mode={mode} onModeChange={setMode} />
 
           <View style={styles.stats}>
             <Stat label="連續天數" value={currentStreak(logs)} />
             <Stat label="本月讀了" value={booksThisMonth(logs)} unit="本" />
             <Stat label="累計" value={readCount(logs)} unit="次" />
           </View>
-
-          {books.length > 0 ? (
-            <ThemedView type="backgroundElement" style={styles.card}>
-              <ThemedText type="smallBold">{`${dayWord}怎麼讀？`}</ThemedText>
-              <View style={styles.chips}>
-                {READING_MODES.map((m) => (
-                  <Button key={m.value} title={m.label} selected={mode === m.value} onPress={() => setMode(m.value)} />
-                ))}
-              </View>
-            </ThemedView>
-          ) : null}
 
           {activeChild ? (
             <ThemedView type="backgroundElement" style={styles.card}>

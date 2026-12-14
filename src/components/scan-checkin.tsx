@@ -1,44 +1,78 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
-import { BatchScan } from '@/components/batch-scan';
 import { BookCover } from '@/components/book-cover';
-import { Button, Field } from '@/components/form';
 import { dayLabel } from '@/components/day-picker';
+import { Button, Field } from '@/components/form';
 import { IsbnScanner } from '@/components/isbn-scanner';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
-import { isBookBarcode, isIsbn13, isJapaneseProductCode } from '@/data/barcode';
+import {
+  addCodeItem,
+  addLibraryItem,
+  addTitleItem,
+  looksLikeCode,
+  markCodeMissing,
+  MAX_CHECKIN_TIMES,
+  pickShelfBookForItem,
+  readyCheckinItems,
+  type CheckinItem,
+} from '@/data/checkin-list';
 import { pickCoverPhoto } from '@/data/cover-photo';
 import { toDayKey } from '@/data/dates';
 import { findGoogleCover, lookupIsbn } from '@/data/isbn';
 import { LANGUAGES } from '@/data/language';
-import { bookCodes, findSameBook, isbnKey, withCode } from '@/data/library';
+import { bookCodes, findSameBook, isbnKey } from '@/data/library';
 import { matchBooks } from '@/data/search';
 import { modeLabel, READING_MODES } from '@/data/status';
-import { useStore, type NewBook } from '@/data/store';
+import { useStore } from '@/data/store';
 import type { LibraryBook, ReadingMode } from '@/data/types';
+import { useTheme } from '@/hooks/use-theme';
 
-const MAX_TIMES = 20;
+const STATUS_TEXT: Record<CheckinItem['status'], string> = {
+  looking: '查詢中…',
+  known: '已在全家書架上',
+  found: '新書，打卡後加進全家書架',
+  missing: '查不到書名',
+  manual: '新書，打卡後加進全家書架',
+};
 
 /**
- * Scan a book's barcode and log it in one go: pick which child read it, how, and how many times.
- * A book the family doesn't have yet joins the family shelf on the way.
+ * Unified 1-to-many check-in card: add one or more books by scanning barcodes (continuous camera),
+ * typing ISBNs/barcodes, picking from the family shelf, or typing new titles — then pick one or more
+ * children and how they read to log them all at once.
  */
-export function ScanCheckin({ date }: { date?: string }) {
-  const { children, activeChild, library, checkIn } = useStore();
-  const [isbn, setIsbn] = useState('');
-  const [book, setBook] = useState<NewBook>();
-  const [notFound, setNotFound] = useState<false | 'isbn' | 'other' | 'typed'>(false);
-  const [looking, setLooking] = useState(false);
+export function ScanCheckin({
+  date,
+  mode,
+  onModeChange,
+}: {
+  date?: string;
+  mode: ReadingMode;
+  onModeChange: (mode: ReadingMode) => void;
+}) {
+  const theme = useTheme();
+  const { children, activeChild, library, checkInBooks } = useStore();
+  const [input, setInput] = useState('');
+  const [items, setItems] = useState<CheckinItem[]>([]);
   const [scanning, setScanning] = useState(false);
-  // Several children can be picked when they read the book together; the active child until someone is picked.
+  // One or more children can be picked; follows the top child switcher until customised.
   const [childIds, setChildIds] = useState<string[]>();
-  const [mode, setMode] = useState<ReadingMode>('self');
-  const [times, setTimes] = useState(1);
   const [done, setDone] = useState<string>();
-  const [batch, setBatch] = useState(false);
+  const pendingCodes = useRef(new Set<string>());
+  const prevActiveId = useRef(activeChild?.id);
+  const fromCheckIn = useRef(false);
+
+  useEffect(() => {
+    if (activeChild?.id === prevActiveId.current) return;
+    prevActiveId.current = activeChild?.id;
+    if (fromCheckIn.current) {
+      fromCheckIn.current = false;
+      return;
+    }
+    setChildIds(undefined);
+  }, [activeChild?.id]);
 
   const who = childIds
     ? children.filter((c) => childIds.includes(c.id))
@@ -46,238 +80,331 @@ export function ScanCheckin({ date }: { date?: string }) {
       ? [activeChild]
       : [];
 
-  // The first tap picks that child alone (as before); further taps add or remove children.
   function toggleChild(id: string) {
-    if (!childIds) return setChildIds([id]);
     const ids = who.map((c) => c.id);
     setChildIds(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
   }
-  const known = book && (book.title.trim() || book.isbn) ? findSameBook(library, book) : undefined;
-  // Letters in the top box mean a title: offer the family's books as you type.
-  const typedTitle = !book && /[^\d\s-]/.test(isbn) ? isbn : '';
-  const suggestions = typedTitle
-    ? matchBooks(library, typedTitle)
-    : notFound && book && !known
-      ? matchBooks(library, book.title)
-      : [];
 
-  // Picking a family book for a barcode that wasn't found keeps that barcode, so the next scan finds the book.
-  function onPick(picked: LibraryBook) {
-    setDone(undefined);
-    setIsbn('');
-    setNotFound(false);
-    setBook(book?.isbn ? withCode(picked, book.isbn) : picked);
-  }
+  const trimmed = input.trim();
+  const codeInput = looksLikeCode(trimmed);
+  const typedTitle = trimmed && !codeInput ? trimmed : '';
+  const suggestions = typedTitle ? matchBooks(library, typedTitle) : [];
+  const exactShelfMatch = typedTitle ? findSameBook(library, { title: typedTitle }) : undefined;
 
-  async function onLookup(code = isbn) {
-    const clean = isbnKey(code);
-    if (!clean) return;
-    setDone(undefined);
-    setNotFound(false);
-    // A book already on the family shelf needs no lookup.
-    const own = library.find((b) => bookCodes(b).includes(clean));
-    if (own) {
-      setBook(own);
-      return;
-    }
-    setLooking(true);
-    const found = await lookupIsbn(clean).catch(() => null);
-    setLooking(false);
+  const updateItem = (id: string, patch: (item: CheckinItem) => CheckinItem) =>
+    setItems((list) => list.map((item) => (item.id === id ? patch(item) : item)));
+
+  async function lookUpCode(code: string) {
+    const found = await lookupIsbn(code).catch(() => null);
     if (!found) {
-      const other = isBookBarcode(clean) && !isIsbn13(clean);
-      setNotFound(other ? 'other' : 'isbn');
-      setBook({ title: '', author: '', language: isJapaneseProductCode(clean) ? 'ja' : 'zh', isbn: clean });
+      setItems((list) => markCodeMissing(list, code));
       return;
     }
-    setBook({
-      title: found.title,
-      author: found.author,
-      language: found.language,
-      isbn: clean,
-      coverUrl: found.coverUrl,
-    });
+    const alreadyKnown = Boolean(findSameBook(library, { title: found.title, isbn: code }));
+    setItems((list) =>
+      list.map((item) =>
+        item.code === code && item.status === 'looking'
+          ? {
+              ...item,
+              status: alreadyKnown ? 'known' : 'found',
+              book: {
+                ...item.book,
+                title: found.title,
+                author: found.author,
+                language: found.language,
+                isbn: code,
+                coverUrl: found.coverUrl,
+              },
+            }
+          : item,
+      ),
+    );
     // Taiwan's library gives no covers, and Google's ISBN search often misses, so try Google by title too.
     if (!found.coverUrl) {
       const cover = await findGoogleCover({ title: found.title }).catch(() => null);
-      if (cover && cover !== 'quota')
-        setBook((b) => (b && b.isbn === clean && !b.coverUrl ? { ...b, coverUrl: cover } : b));
+      if (cover && cover !== 'quota') {
+        setItems((list) =>
+          list.map((item) =>
+            item.code === code && !item.book.coverUrl
+              ? { ...item, book: { ...item.book, coverUrl: cover } }
+              : item,
+          ),
+        );
+      }
     }
   }
 
-  async function onPhoto(from: 'camera' | 'library') {
-    const photo = await pickCoverPhoto(from);
-    if (photo) setBook((b) => (b ? { ...b, coverUrl: photo } : b));
-  }
-
-  /** For a book with no barcode to scan: type its title (a book the family has is matched by title). */
-  function onType() {
+  function onCode(raw: string) {
+    const clean = isbnKey(raw);
+    if (!clean) return;
     setDone(undefined);
-    setIsbn('');
-    setNotFound('typed');
-    setBook({ title: '', author: '', language: 'zh' });
+    const own = library.find((b) => bookCodes(b).includes(clean));
+    const alreadyListed = items.some((i) => i.code === clean || bookCodes(i.book).includes(clean));
+    setItems((list) => addCodeItem(list, clean, library).items);
+    if (!own && !alreadyListed && !pendingCodes.current.has(clean)) {
+      pendingCodes.current.add(clean);
+      lookUpCode(clean).finally(() => pendingCodes.current.delete(clean));
+    }
   }
 
-  function onScanned(code: string) {
-    setScanning(false);
-    setIsbn(code);
-    onLookup(code);
+  function onAddInput() {
+    if (!trimmed) return;
+    setDone(undefined);
+    setInput('');
+    if (codeInput) {
+      onCode(trimmed);
+      return;
+    }
+    setItems((list) => addTitleItem(list, trimmed, library));
   }
+
+  function onPickFromInput(picked: LibraryBook) {
+    setDone(undefined);
+    setInput('');
+    setItems((list) => addLibraryItem(list, picked));
+  }
+
+  async function onPhoto(id: string, from: 'camera' | 'library') {
+    const photo = await pickCoverPhoto(from);
+    if (photo) updateItem(id, (item) => ({ ...item, book: { ...item.book, coverUrl: photo } }));
+  }
+
+  function stepTimes(id: string, delta: 1 | -1) {
+    updateItem(id, (item) => ({
+      ...item,
+      times: Math.max(1, Math.min(MAX_CHECKIN_TIMES, item.times + delta)),
+    }));
+  }
+
+  const ready = readyCheckinItems(items);
+  const looking = items.some((i) => i.status === 'looking');
 
   function onCheckIn() {
-    if (!book || !who.length || !book.title.trim()) return;
-    // The last check-in becomes the active child, so go backwards to leave the first one picked active.
-    for (const child of [...who].reverse()) {
-      checkIn({
-        book: { ...book, title: book.title.trim(), author: book.author.trim() },
-        childId: child.id,
-        mode,
-        times,
-        date,
-      });
-    }
-    setDone(
-      `已幫${who.map((c) => c.name).join('、')}記上${date && date !== toDayKey(new Date()) ? dayLabel(date) : ''}「${book.title.trim()}」${modeLabel(mode)} ${times} 次${known ? '' : '，也加進全家書架了'}。`,
-    );
-    setBook(undefined);
-    setIsbn('');
-    setTimes(1);
-    setNotFound(false);
+    if (!ready.length || !who.length || looking) return;
+    const nextActiveId = activeChild && who.some((c) => c.id === activeChild.id) ? activeChild.id : who[0].id;
+    if (nextActiveId !== activeChild?.id) fromCheckIn.current = true;
+    const newCount = ready.filter((r) => !findSameBook(library, r.book)).length;
+    const blankCount = items.filter((i) => !i.book.title.trim()).length;
+    const totalReads = ready.reduce((sum, r) => sum + r.times, 0);
+
+    checkInBooks({
+      items: ready,
+      childIds: who.map((c) => c.id),
+      mode,
+      date,
+    });
+
+    const names = who.map((c) => c.name).join('、');
+    const dayText = date && date !== toDayKey(new Date()) ? dayLabel(date) : '';
+    const summary =
+      ready.length === 1
+        ? `已幫${names}記上${dayText}「${ready[0].book.title}」${modeLabel(mode)} ${ready[0].times} 次${newCount ? '，也加進全家書架了' : ''}。`
+        : `已幫${names}記上${dayText} ${ready.length} 本${totalReads > ready.length ? `（共 ${totalReads} 次）` : ''}${modeLabel(mode)}${newCount ? '，新書也加進全家書架了' : ''}。`;
+    setDone(summary + (blankCount ? `${blankCount} 本沒有書名，沒有加入。` : ''));
+    setItems([]);
+    setInput('');
   }
 
   if (children.length === 0) return null;
 
   return (
     <ThemedView type="backgroundElement" style={styles.card}>
-      <ThemedText type="smallBold">掃描打卡</ThemedText>
+      <ThemedText type="smallBold">掃描／輸入打卡</ThemedText>
+      <ThemedText type="small" themeColor="textSecondary">
+        可掃描條碼或輸入書名，一次打一本或多本。
+      </ThemedText>
       <View style={styles.row}>
         <Field
           style={styles.grow}
           placeholder="ISBN、條碼或書名"
-          value={isbn}
-          onChangeText={setIsbn}
+          value={input}
+          onChangeText={setInput}
+          onSubmitEditing={onAddInput}
+          returnKeyType="done"
         />
-        <Button title="掃描" onPress={() => setScanning(true)} disabled={looking} />
-        <Button title={looking ? '查詢中…' : '查詢'} onPress={() => onLookup()} disabled={!isbn || !!typedTitle || looking} />
+        <Button title="掃描" onPress={() => setScanning(true)} />
+        <Button title="加入" onPress={onAddInput} disabled={!trimmed} />
       </View>
+
       {typedTitle ? (
-        suggestions.length ? (
-          <Suggestions books={suggestions} onPick={onPick} />
-        ) : (
-          <ThemedText type="small" themeColor="textSecondary">
-            書架上找不到「{typedTitle.trim()}」。新書請按「沒有條碼，自己輸入書名」。
-          </ThemedText>
-        )
-      ) : null}
-      {notFound !== 'typed' ? (
-        <View style={styles.chips}>
-          <Button title="沒有條碼，自己輸入書名" onPress={onType} />
-          {!batch ? <Button title="一次掃很多本" onPress={() => setBatch(true)} /> : null}
+        <View style={styles.fields}>
+          {suggestions.length > 0 ? <Suggestions books={suggestions} onPick={onPickFromInput} /> : null}
+          {!exactShelfMatch ? <Button title={`＋ 加入新書「${typedTitle}」`} onPress={onAddInput} /> : null}
         </View>
       ) : null}
-      {done && !book ? (
+
+      {done && !items.length ? (
         <ThemedText type="small" themeColor="textSecondary">
           {done}
         </ThemedText>
       ) : null}
 
-      {book ? (
-        <>
-          {notFound ? (
-            <ThemedText type="small" themeColor="textSecondary">
-              {notFound === 'typed'
-                ? '輸入書名。書架上已經有的書會直接記上，新書會加進全家書架。'
-                : notFound === 'other'
-                ? '這是雜誌或商品條碼，不是 ISBN，查不到書名。請輸入書名（書架上有的書可以從下面選），打卡後下次掃同一個條碼就會直接帶出來。'
-                : '查不到這本書。請輸入書名（書架上有的書可以從下面選），打卡後下次掃同一個條碼就會直接帶出來。'}
-            </ThemedText>
-          ) : null}
-          <View style={styles.row}>
-            <BookCover key={book.coverUrl ?? ''} book={{ ...book, title: book.title || '封面' }} width={56} />
-            <View style={[styles.grow, styles.fields]}>
-              {notFound ? (
-                <>
-                  <Field placeholder="書名" value={book.title} onChangeText={(title) => setBook({ ...book, title })} />
-                  {suggestions.length ? (
-                    <Suggestions books={suggestions} onPick={onPick} />
-                  ) : null}
-                  <Field
-                    placeholder="作者"
-                    value={book.author}
-                    onChangeText={(author) => setBook({ ...book, author })}
-                  />
-                  <View style={styles.row}>
-                    <Button title="拍封面" onPress={() => onPhoto('camera')} />
-                    <Button title="選照片" onPress={() => onPhoto('library')} />
-                  </View>
-                  <View style={styles.chips}>
-                    {LANGUAGES.map((l) => (
-                      <Button
-                        key={l.value}
-                        title={l.label}
-                        selected={book.language === l.value}
-                        onPress={() => setBook({ ...book, language: l.value })}
-                      />
-                    ))}
-                  </View>
-                </>
-              ) : (
-                <>
-                  <ThemedText type="smallBold" numberOfLines={2}>
-                    {book.title}
-                  </ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary">
-                    {known ? '已在全家書架上' : '新書，打卡後加進全家書架'}
-                  </ThemedText>
-                </>
-              )}
-            </View>
-          </View>
-
+      {items.length > 0 ? (
+        <View style={styles.fields}>
           <ThemedText type="small" themeColor="textSecondary">
-            誰讀的？（可以選好幾個）
+            待打卡 {items.length} 本{looking ? '（查詢中…）' : ''}
           </ThemedText>
-          <View style={styles.chips}>
-            {children.map((c) => (
-              <Button
-                key={c.id}
-                title={`${c.avatar} ${c.name}`}
-                selected={who.some((w) => w.id === c.id)}
-                onPress={() => toggleChild(c.id)}
-              />
-            ))}
-          </View>
-          <View style={styles.chips}>
-            {READING_MODES.map((m) => (
-              <Button key={m.value} title={m.label} selected={mode === m.value} onPress={() => setMode(m.value)} />
-            ))}
-          </View>
-          <View style={styles.row}>
-            <Button title="−" onPress={() => setTimes(Math.max(1, times - 1))} disabled={times <= 1} />
-            <ThemedText type="smallBold">{times} 次</ThemedText>
-            <Button title="＋" onPress={() => setTimes(Math.min(MAX_TIMES, times + 1))} disabled={times >= MAX_TIMES} />
-          </View>
-          <View style={styles.row}>
-            <Button title="打卡" onPress={onCheckIn} disabled={!book.title.trim() || !who.length} />
-            <Button title="取消" onPress={() => setBook(undefined)} />
-          </View>
-        </>
+          {items.map((item) => {
+            const showEditor = item.status === 'missing' || item.editing;
+            const itemSuggestions =
+              item.status === 'missing' && item.book.title.trim()
+                ? matchBooks(library, item.book.title, 4).filter((b) => b.title !== item.book.title)
+                : [];
+            return (
+              <ThemedView
+                key={item.id}
+                type="backgroundControl"
+                style={[styles.itemCard, { borderColor: theme.border }]}>
+                <View style={styles.row}>
+                  <BookCover
+                    key={item.book.coverUrl ?? ''}
+                    book={{ ...item.book, title: item.book.title || '封面' }}
+                    width={40}
+                  />
+                  <View style={styles.grow}>
+                    <ThemedText type="smallBold" numberOfLines={2}>
+                      {item.book.title || (item.code ? `條碼 ${item.code}` : '未命名書本')}
+                    </ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {item.status === 'missing'
+                        ? item.missingKind === 'other'
+                          ? '這是雜誌或商品條碼，不是 ISBN，查不到書名。請輸入書名（書架上有的書可以從下面選），打卡後下次掃同一個條碼就會直接帶出來。'
+                          : `查不到這本書（條碼 ${item.code}）。請輸入書名（書架上有的書可以從下面選），打卡後下次掃同一個條碼就會直接帶出來。`
+                        : STATUS_TEXT[item.status]}
+                    </ThemedText>
+                  </View>
+                  <Button title="✕" onPress={() => setItems((list) => list.filter((i) => i.id !== item.id))} />
+                </View>
+
+                {showEditor ? (
+                  <View style={styles.fields}>
+                    <Field
+                      placeholder="書名"
+                      value={item.book.title}
+                      onChangeText={(title) => updateItem(item.id, (i) => ({ ...i, book: { ...i.book, title } }))}
+                    />
+                    {itemSuggestions.length > 0 ? (
+                      <Suggestions
+                        books={itemSuggestions}
+                        onPick={(picked) => setItems((list) => pickShelfBookForItem(list, item.id, picked))}
+                      />
+                    ) : null}
+                    <Field
+                      placeholder="作者"
+                      value={item.book.author}
+                      onChangeText={(author) => updateItem(item.id, (i) => ({ ...i, book: { ...i.book, author } }))}
+                    />
+                    <View style={styles.chips}>
+                      <Button title="拍封面" onPress={() => onPhoto(item.id, 'camera')} />
+                      <Button title="選照片" onPress={() => onPhoto(item.id, 'library')} />
+                    </View>
+                    <View style={styles.chips}>
+                      {LANGUAGES.map((l) => (
+                        <Button
+                          key={l.value}
+                          title={l.label}
+                          selected={item.book.language === l.value}
+                          onPress={() =>
+                            updateItem(item.id, (i) => ({ ...i, book: { ...i.book, language: l.value } }))
+                          }
+                        />
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+                <View style={styles.itemActions}>
+                  <View style={styles.row}>
+                    <Button title="−" onPress={() => stepTimes(item.id, -1)} disabled={item.times <= 1} />
+                    <ThemedText type="smallBold">{item.times} 次</ThemedText>
+                    <Button
+                      title="＋"
+                      onPress={() => stepTimes(item.id, 1)}
+                      disabled={item.times >= MAX_CHECKIN_TIMES}
+                    />
+                  </View>
+                  {item.status === 'manual' || item.status === 'found' ? (
+                    <Button
+                      title={item.editing ? '收起' : '補充資訊'}
+                      onPress={() => updateItem(item.id, (i) => ({ ...i, editing: !i.editing }))}
+                    />
+                  ) : null}
+                </View>
+              </ThemedView>
+            );
+          })}
+        </View>
       ) : null}
-      {batch ? <BatchScan date={date} onClose={() => setBatch(false)} /> : null}
-      {scanning ? <IsbnScanner onScanned={onScanned} onClose={() => setScanning(false)} /> : null}
+
+      <View style={styles.fields}>
+        <ThemedText type="small" themeColor="textSecondary">
+          {children.length > 1 ? '誰讀的？（可選一個或多個孩子）' : '誰讀的？'}
+        </ThemedText>
+        <View style={styles.chips}>
+          {children.map((c) => (
+            <Button
+              key={c.id}
+              title={`${c.avatar} ${c.name}`}
+              selected={who.some((w) => w.id === c.id)}
+              onPress={() => toggleChild(c.id)}
+            />
+          ))}
+        </View>
+        {who.length === 0 ? (
+          <ThemedText type="small" themeColor="textSecondary">
+            請至少選擇一個孩子。
+          </ThemedText>
+        ) : null}
+      </View>
+
+      <View style={styles.fields}>
+        <ThemedText type="small" themeColor="textSecondary">
+          怎麼讀？
+        </ThemedText>
+        <View style={styles.chips}>
+          {READING_MODES.map((m) => (
+            <Button key={m.value} title={m.label} selected={mode === m.value} onPress={() => onModeChange(m.value)} />
+          ))}
+        </View>
+      </View>
+
+      {items.length > 0 ? (
+        <View style={styles.row}>
+          <Button
+            title={items.length > 1 ? `打卡（${ready.length} 本）` : '打卡'}
+            variant="primary"
+            onPress={onCheckIn}
+            disabled={!ready.length || !who.length || looking}
+          />
+          <Button title="清空" variant="danger" onPress={() => setItems([])} />
+        </View>
+      ) : null}
+
+      {scanning ? (
+        <IsbnScanner continuous onScanned={onCode} onClose={() => setScanning(false)}>
+          <ThemedText type="smallBold">清單已有 {items.length} 本</ThemedText>
+          {items.slice(0, 4).map((item) => (
+            <ThemedText key={item.id} type="small" themeColor="textSecondary" numberOfLines={1}>
+              {item.book.title || item.code} · {STATUS_TEXT[item.status]}
+            </ThemedText>
+          ))}
+        </IsbnScanner>
+      ) : null}
     </ThemedView>
   );
 }
 
-/** Family books matching what was typed; tapping one picks it for the check-in. */
+/** Family books matching what was typed; tapping one adds it to the check-in list. */
 function Suggestions({ books, onPick }: { books: LibraryBook[]; onPick: (book: LibraryBook) => void }) {
+  const theme = useTheme();
   return (
     <View style={styles.fields}>
       <ThemedText type="small" themeColor="textSecondary">
-        書架上的書，點一下選它：
+        書架上的書，點一下加入：
       </ThemedText>
       {books.map((b) => (
         <Pressable key={b.id} onPress={() => onPick(b)} accessibilityRole="button" accessibilityLabel={`選「${b.title}」`}>
-          <ThemedView type="background" style={styles.suggestion}>
+          <ThemedView type="backgroundControl" style={[styles.suggestion, { borderColor: theme.border }]}>
             <BookCover book={b} width={28} />
             <View style={styles.grow}>
               <ThemedText type="small" numberOfLines={1}>
@@ -298,9 +425,29 @@ function Suggestions({ books, onPick }: { books: LibraryBook[]; onPick: (book: L
 
 const styles = StyleSheet.create({
   card: { padding: Spacing.three, borderRadius: Spacing.three, gap: Spacing.two },
+  itemCard: {
+    padding: Spacing.two,
+    borderRadius: Spacing.two,
+    borderWidth: 1,
+    gap: Spacing.two,
+  },
+  itemActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.two,
+    flexWrap: 'wrap',
+  },
   row: { flexDirection: 'row', gap: Spacing.two, alignItems: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   grow: { flex: 1, minWidth: 0 },
   fields: { gap: Spacing.two },
-  suggestion: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, padding: Spacing.one, borderRadius: Spacing.two },
+  suggestion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    padding: Spacing.one,
+    borderRadius: Spacing.two,
+    borderWidth: 1,
+  },
 });
