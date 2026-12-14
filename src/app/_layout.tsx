@@ -1,6 +1,5 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { DefaultTheme, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import AppTabs from '@/components/app-tabs';
@@ -22,22 +21,9 @@ const MujiLightTheme = {
   },
 };
 
-const MujiDarkTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    primary: Colors.dark.link,
-    background: Colors.dark.background,
-    card: Colors.dark.backgroundControl,
-    text: Colors.dark.text,
-    border: Colors.dark.border,
-  },
-};
-
 export default function TabLayout() {
-  const colorScheme = useColorScheme();
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? MujiDarkTheme : MujiLightTheme}>
+    <ThemeProvider value={MujiLightTheme}>
       <StoreProvider>
         <SyncProvider>
           <AnimatedSplashOverlay />

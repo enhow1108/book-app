@@ -174,15 +174,15 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
       <ThemedText type="small" themeColor="textSecondary">
         可掃描條碼或輸入書名，一次加一本或多本進全家書架。
       </ThemedText>
+      <Field
+        placeholder="ISBN、條碼或書名"
+        value={input}
+        onChangeText={setInput}
+        onSubmitEditing={onAddInput}
+        onClear={() => setInput('')}
+        returnKeyType="done"
+      />
       <View style={styles.row}>
-        <Field
-          style={styles.grow}
-          placeholder="ISBN、條碼或書名"
-          value={input}
-          onChangeText={setInput}
-          onSubmitEditing={onAddInput}
-          returnKeyType="done"
-        />
         <Button title="掃描" onPress={() => setScanning(true)} />
         <Button title="加入" onPress={onAddInput} disabled={!trimmed} />
       </View>

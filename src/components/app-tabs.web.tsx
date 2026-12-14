@@ -68,11 +68,15 @@ export function TabButton({ children, icon, isFocused, ...props }: TabTriggerSlo
           },
         ]}>
         {icon ? (
-          <ThemedText aria-hidden={true} style={styles.tabIcon}>
+          <ThemedText aria-hidden={true} style={compact ? styles.compactTabIcon : styles.tabIcon}>
             {icon}
           </ThemedText>
         ) : null}
-        <ThemedText type={isFocused ? 'smallBold' : 'small'} themeColor={isFocused ? 'textSelected' : 'textSecondary'}>
+        <ThemedText
+          numberOfLines={1}
+          type={isFocused ? 'smallBold' : 'small'}
+          themeColor={isFocused ? 'textSelected' : 'textSecondary'}
+          style={compact && styles.compactTabLabel}>
           {children}
         </ThemedText>
       </ThemedView>
@@ -174,10 +178,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   compactTabButtonView: {
-    paddingHorizontal: Spacing.two,
+    flexDirection: 'column',
+    gap: 2,
+    paddingVertical: Spacing.one,
+    paddingHorizontal: Spacing.one,
   },
   tabIcon: {
     fontSize: 15,
     lineHeight: 20,
+  },
+  compactTabIcon: {
+    fontSize: 18,
+    lineHeight: 22,
+  },
+  compactTabLabel: {
+    fontSize: 12,
+    lineHeight: 16,
   },
 });

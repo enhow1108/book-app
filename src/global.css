@@ -9,7 +9,11 @@
   --font-serif: 'Hiragino Mincho ProN', 'Noto Serif TC', Georgia, serif;
 }
 
+html,
 body {
+  color-scheme: light;
+  background-color: #ffffff;
+  color: #3b352a;
   font-family: var(--font-display);
   -webkit-font-smoothing: antialiased;
 }
