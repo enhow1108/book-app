@@ -36,26 +36,26 @@ export function WoodShelf({ books, onPress }: { books: Book[]; onPress: (book: B
 
 const styles = StyleSheet.create({
   case: {
-    backgroundColor: '#F3ECE1',
+    backgroundColor: '#EFE7DF',
     borderRadius: 6,
     paddingTop: Spacing.three,
     paddingBottom: Spacing.two,
     gap: Spacing.three,
     borderWidth: 5,
-    borderColor: '#C5AF92',
+    borderColor: '#B78969',
   },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: GAP, paddingHorizontal: GAP - 5 },
   book: {
-    shadowColor: '#2B2926',
-    shadowOpacity: 0.18,
+    shadowColor: '#333738',
+    shadowOpacity: 0.16,
     shadowRadius: 3,
     shadowOffset: { width: 1, height: 2 },
     elevation: 2,
   },
   plank: {
     height: 11,
-    backgroundColor: '#D4BFA2',
+    backgroundColor: '#D1B09C',
     borderBottomWidth: 3,
-    borderBottomColor: '#B39B7C',
+    borderBottomColor: '#B78969',
   },
 });

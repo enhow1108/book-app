@@ -5,7 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Spacing } from '@/constants/theme';
 import type { Book } from '@/data/types';
 
-const COLORS = ['#B87A65', '#6B8196', '#77927B', '#917C8D', '#BFA065', '#6C8E8B', '#B07B84', '#8E8377'];
+const COLORS = ['#B78969', '#637C84', '#949871', '#C49F8A', '#7C8E94', '#A69D7E', '#9C7E6E', '#7F8C78'];
 
 // Taiwan's ISBN prefixes. Open Library has next to no covers for Taiwanese books, and asking it for each of
 // thousands of imported books kept the shelf waiting on slow requests that end in "not found".

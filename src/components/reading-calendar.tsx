@@ -201,7 +201,7 @@ const styles = StyleSheet.create({
     paddingTop: 2,
     overflow: 'hidden',
   },
-  today: { borderWidth: 1.5, borderColor: '#8C2D3B' },
+  today: { borderWidth: 1.5, borderColor: '#B78969' },
   stack: { width: '100%', alignItems: 'center' },
   stacked: {
     position: 'absolute',
