@@ -13,7 +13,7 @@ import { Spacing } from '@/constants/theme';
 import { pickCoverPhoto } from '@/data/cover-photo';
 import { newestFirst, readCount, toDayKey } from '@/data/dates';
 import { LANGUAGES, languageLabel } from '@/data/language';
-import { modeLabel, READING_MODES, STATUSES } from '@/data/status';
+import { ALL_READING_MODES, modeLabel, READING_MODES, STATUSES } from '@/data/status';
 import { useStore } from '@/data/store';
 import type { BookLanguage, ReadingMode } from '@/data/types';
 
@@ -47,7 +47,7 @@ export function BookDetail({ bookId, onClose }: { bookId: string; onClose: () =>
   // − only takes back quick reads; imported or noted records are fixed from the list below.
   const canUndo = dayLogs.some((l) => !l.note && !l.importId && !l.minutes);
   const total = readCount(bookLogs);
-  const byMode = READING_MODES.map((m) => ({
+  const byMode = ALL_READING_MODES.map((m) => ({
     ...m,
     count: readCount(bookLogs.filter((l) => l.mode === m.value)),
   })).filter((m) => m.count > 0);

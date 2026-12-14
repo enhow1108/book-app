@@ -6,10 +6,21 @@ export const STATUSES: { value: BookStatus; label: string }[] = [
   { value: 'want', label: '想讀' },
 ];
 
+const MODE_LABELS: Record<ReadingMode, string> = {
+  self: '自己看',
+  mom: '大人唸',
+  together: '一起看',
+};
+
 export const READING_MODES: { value: ReadingMode; label: string }[] = [
-  { value: 'self', label: '自己看' },
-  { value: 'mom', label: '媽媽唸' },
-  { value: 'together', label: '一起看' },
+  { value: 'self', label: MODE_LABELS.self },
+  { value: 'mom', label: MODE_LABELS.mom },
 ];
 
-export const modeLabel = (mode?: ReadingMode) => READING_MODES.find((m) => m.value === mode)?.label;
+export const ALL_READING_MODES: { value: ReadingMode; label: string }[] = [
+  { value: 'self', label: MODE_LABELS.self },
+  { value: 'mom', label: MODE_LABELS.mom },
+  { value: 'together', label: MODE_LABELS.together },
+];
+
+export const modeLabel = (mode?: ReadingMode) => (mode ? MODE_LABELS[mode] : undefined);

@@ -43,6 +43,8 @@ const MODES: Record<string, ReadingMode> = {
   自己看: 'self',
   mom: 'mom',
   parent: 'mom',
+  大人唸: 'mom',
+  大人念: 'mom',
   媽媽唸: 'mom',
   媽媽念: 'mom',
   妈妈念: 'mom',

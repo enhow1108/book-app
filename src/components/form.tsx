@@ -1,5 +1,14 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, type TextInputProps } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+  type StyleProp,
+  type TextInputProps,
+  type TextStyle,
+  type ViewStyle,
+} from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -27,9 +36,60 @@ function inferVariant(title: string, selected?: boolean): 'default' | 'primary' 
   return 'default';
 }
 
-export function Field({ onFocus, onBlur, style, ...props }: TextInputProps) {
+export function Field({
+  onFocus,
+  onBlur,
+  onClear,
+  style,
+  ...props
+}: TextInputProps & { onClear?: () => void }) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
+
+  if (onClear) {
+    return (
+      <View
+        style={[
+          styles.fieldWrap,
+          {
+            backgroundColor: theme.backgroundControl,
+            borderColor: focused ? theme.borderSelected : theme.border,
+          },
+          style as StyleProp<ViewStyle>,
+        ]}>
+        <TextInput
+          placeholderTextColor={theme.textSecondary}
+          {...props}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
+          style={[styles.fieldInput, { color: theme.text }]}
+        />
+        {props.value ? (
+          <Pressable
+            onPress={onClear}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="清除搜尋"
+            style={({ pressed }) => [
+              styles.clearButton,
+              { backgroundColor: theme.backgroundElement },
+              pressed && styles.pressed,
+            ]}>
+            <ThemedText type="smallBold" themeColor="textSecondary" style={styles.clearText}>
+              ✕
+            </ThemedText>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  }
+
   return (
     <TextInput
       placeholderTextColor={theme.textSecondary}
@@ -107,6 +167,33 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.two,
     borderWidth: 1,
     fontSize: 16,
+  },
+  fieldWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: Spacing.three,
+    paddingRight: Spacing.two,
+    borderRadius: Spacing.two,
+    borderWidth: 1,
+    gap: Spacing.two,
+  },
+  fieldInput: {
+    flex: 1,
+    minWidth: 0,
+    paddingVertical: Spacing.two,
+    fontSize: 16,
+    outlineWidth: 0,
+  } as unknown as TextStyle,
+  clearButton: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearText: {
+    fontSize: 12,
+    lineHeight: 14,
   },
   button: {
     paddingHorizontal: Spacing.three,

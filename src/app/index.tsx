@@ -120,7 +120,14 @@ export default function CheckinScreen() {
           {mine.length > 0 ? (
             <ThemedView type="backgroundElement" style={styles.card}>
               <ThemedText type="smallBold">{`${activeChild?.name ?? ''}最近讀的書`}</ThemedText>
-              {mine.length > 5 ? <Field placeholder="找書名或作者" value={search} onChangeText={setSearch} /> : null}
+              {mine.length > 5 ? (
+                <Field
+                  placeholder="找書名或作者"
+                  value={search}
+                  onChangeText={setSearch}
+                  onClear={() => setSearch('')}
+                />
+              ) : null}
               {recent.map((book) => {
                 const todayReads = readsOf(book.id, today);
                 const allReads = readsOf(book.id);

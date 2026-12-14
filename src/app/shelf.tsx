@@ -173,7 +173,12 @@ export default function BookshelfScreen() {
                     </View>
                   </View>
                   {books.length > 5 ? (
-                    <Field placeholder="找書名或作者" value={search} onChangeText={setSearch} />
+                    <Field
+                      placeholder="找書名或作者"
+                      value={search}
+                      onChangeText={setSearch}
+                      onClear={() => setSearch('')}
+                    />
                   ) : null}
 
                   {query ? (

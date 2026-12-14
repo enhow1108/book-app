@@ -53,17 +53,18 @@ test('add a child, a book and a read; it is all still there after a reload', asy
 
   // A book on the family shelf comes onto a child's list once they read it.
   await tab(page, '打卡');
-  // Only one 怎麼讀？ section exists (the redundant lower box is gone).
+  // Only one 怎麼讀？ section exists (the redundant lower box is gone), with 自己看 and 大人唸 only.
   await expect(shown(page, '今天怎麼讀？')).toHaveCount(0);
   await expect(shown(page, '怎麼讀？')).toHaveCount(1);
+  await expect(shown(page, '一起看')).toHaveCount(0);
   await page.getByPlaceholder('ISBN、條碼或書名').first().fill('測試的書');
   await button(page, '加入').click();
-  await button(page, '媽媽唸').click();
+  await button(page, '大人唸').click();
   await button(page, '打卡').click();
-  await expect(shown(page, '已幫小明記上「測試的書」媽媽唸 1 次。').first()).toBeVisible();
+  await expect(shown(page, '已幫小明記上「測試的書」大人唸 1 次。').first()).toBeVisible();
   await expect(shown(page, '小明最近讀的書').first()).toBeVisible();
   // Switching mode in the check-in card also drives the quick +1 buttons below.
-  await button(page, '媽媽唸 +1').click();
+  await button(page, '大人唸 +1').click();
   await expect(shown(page, '今天 2 次 · 共 2 次').first()).toBeVisible();
   await button(page, '−').click();
   await expect(shown(page, '今天 1 次 · 共 1 次').first()).toBeVisible();
@@ -143,11 +144,11 @@ test('scan check-in: one or many books (barcodes and titles) for one or multiple
   // Toggle 小美 on and 小明 off -> check in for 小美 only.
   await button(page, '🐛 小美').click();
   await button(page, '🐛 小明').click();
-  await button(page, '一起看').click();
+  await button(page, '大人唸').click();
   await button(page, '＋').click();
   await button(page, '＋').click();
   await button(page, '打卡').click();
-  await expect(shown(page, '已幫小美記上「掃描的書」一起看 3 次，也加進全家書架了。').first()).toBeVisible();
+  await expect(shown(page, '已幫小美記上「掃描的書」大人唸 3 次，也加進全家書架了。').first()).toBeVisible();
   await expect(shown(page, '今天 3 次 · 共 3 次').first()).toBeVisible();
 
   // Mix a typed title and a barcode in ONE multi-book check-in for BOTH children together.
@@ -159,7 +160,7 @@ test('scan check-in: one or many books (barcodes and titles) for one or multiple
   await page.getByPlaceholder('書名', { exact: true }).first().fill('混搭條碼書');
   await button(page, '🐛 小明').click();
   await button(page, '打卡（2 本）').click();
-  await expect(shown(page, '已幫小明、小美記上 2 本一起看，新書也加進全家書架了。').first()).toBeVisible();
+  await expect(shown(page, '已幫小明、小美記上 2 本大人唸，新書也加進全家書架了。').first()).toBeVisible();
 
   await tab(page, '書架');
   await expect(shown(page, '掃描的書').first()).toBeVisible();
@@ -318,10 +319,10 @@ test('the bookshelf is one family shelf: a book added once is there for every ch
   await expect(shown(page, '小明還沒有閱讀紀錄，可以在下面幫小明記一筆').first()).toBeVisible();
   await button(page, '🐛 小明').click();
   await button(page, '‹ 前一天').click();
-  await button(page, '媽媽唸').click();
+  await button(page, '大人唸').click();
   await button(page, '+1 次').click();
   await expect(shown(page, '小明昨天讀了 1 次 · 一共 1 次').first()).toBeVisible();
-  await expect(shown(page, /小明 · 媽媽唸 · 1 次/).first()).toBeVisible();
+  await expect(shown(page, /小明 · 大人唸 · 1 次/).first()).toBeVisible();
   await button(page, '關閉').click();
   await expect(shown(page, /小明 1 次/).first()).toBeVisible();
 
@@ -368,9 +369,9 @@ test('many books at once: a pile of barcodes is added to the shelf and checked i
   await page.getByPlaceholder('書名', { exact: true }).filter({ visible: true }).nth(1).fill('新來的書');
   await expect(button(page, '加入全家書架（2 本）')).toBeVisible();
   await page.getByText(/小美$/).filter({ visible: true }).last().click();
-  await button(page, '一起看').click();
+  await button(page, '大人唸').click();
   await button(page, '幫小美打卡 2 本').click();
-  await expect(shown(page, '已幫小美記上 2 本一起看，新書也加進全家書架了。1 本沒有書名或重複，沒有加入。').first()).toBeVisible();
+  await expect(shown(page, '已幫小美記上 2 本大人唸，新書也加進全家書架了。1 本沒有書名或重複，沒有加入。').first()).toBeVisible();
 
   await button(page, '清單').click();
   await expect(shown(page, '全部 2').first()).toBeVisible();
@@ -395,4 +396,29 @@ test('many books at once: a pile of barcodes is added to the shelf and checked i
   await button(page, '加入清單').click();
   await expect(shown(page, '書架上的書').first()).toBeVisible();
   await expect(shown(page, '已在全家書架上').first()).toBeVisible();
+});
+
+test('bookshelf search: typing shows an x button that clears the query in one tap', async ({ page }) => {
+  await addChild(page, '小明');
+  await tab(page, '書架');
+  await button(page, '＋ 加一本書').click();
+  for (const title of ['第一本書', '第二本書', '第三本書', '第四本書', '第五本書', '恐龍大冒險']) {
+    await page.getByPlaceholder('書名', { exact: true }).fill(title);
+    await button(page, '加入全家書架').click();
+  }
+  await button(page, '收起').click();
+
+  const search = page.getByPlaceholder('找書名或作者').first();
+  await expect(search).toBeVisible();
+  await expect(page.getByLabel('清除搜尋').filter({ visible: true })).toHaveCount(0);
+
+  await search.fill('恐龍');
+  await expect(shown(page, '在全部 6 本書裡找到 1 本').first()).toBeVisible();
+  const clear = page.getByLabel('清除搜尋').filter({ visible: true }).first();
+  await expect(clear).toBeVisible();
+  await clear.click();
+
+  await expect(search).toHaveValue('');
+  await expect(page.getByLabel('清除搜尋').filter({ visible: true })).toHaveCount(0);
+  await expect(shown(page, '在全部 6 本書裡找到 1 本')).toHaveCount(0);
 });

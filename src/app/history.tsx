@@ -102,10 +102,18 @@ export default function HistoryScreen() {
                 </>
               ) : (
                 <>
-                  <Field placeholder="找書名或作者" value={search} onChangeText={(text) => {
+                  <Field
+                    placeholder="找書名或作者"
+                    value={search}
+                    onChangeText={(text) => {
                       setSearch(text);
                       setShown(PAGE);
-                    }} />
+                    }}
+                    onClear={() => {
+                      setSearch('');
+                      setShown(PAGE);
+                    }}
+                  />
                   {found.slice(0, shown * 3).map((r, i) => (
                     <ThemedView key={r.book.id} type="backgroundElement" style={styles.bookRow}>
                       <ThemedText type="smallBold" numberOfLines={2}>
