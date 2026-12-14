@@ -14,7 +14,7 @@ const MujiLightTheme = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
-    primary: Colors.light.primary,
+    primary: Colors.light.link,
     background: Colors.light.background,
     card: Colors.light.backgroundControl,
     text: Colors.light.text,
@@ -26,7 +26,7 @@ const MujiDarkTheme = {
   ...DarkTheme,
   colors: {
     ...DarkTheme.colors,
-    primary: Colors.dark.primary,
+    primary: Colors.dark.link,
     background: Colors.dark.background,
     card: Colors.dark.backgroundControl,
     text: Colors.dark.text,

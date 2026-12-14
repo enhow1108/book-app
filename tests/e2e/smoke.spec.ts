@@ -268,8 +268,8 @@ test('a child can be given their own page colour', async ({ page }) => {
   const backgrounds = await page.evaluate(() =>
     [...document.querySelectorAll('div')].map((d) => getComputedStyle(d).backgroundColor),
   );
-  // MUJI wisteria-mist purple (#E9E5F0).
-  expect(backgrounds).toContain('rgb(233, 229, 240)');
+  // Airy pastel purple (#F7F4FC).
+  expect(backgrounds).toContain('rgb(247, 244, 252)');
 });
 
 test('check-in lists only the picked child\'s books, and the day\'s records follow the date control', async ({ page }) => {

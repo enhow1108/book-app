@@ -13,7 +13,7 @@ export function ThemedText({ style, type = 'default', themeColor, ...rest }: The
   const color = themeColor
     ? theme[themeColor]
     : type === 'link' || type === 'linkPrimary'
-      ? theme.primary
+      ? theme.link
       : theme.text;
 
   return <Text style={[{ color }, styles[type], style]} {...rest} />;

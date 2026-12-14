@@ -86,7 +86,7 @@ export function CustomTabList(props: TabListProps) {
   const { width } = useWindowDimensions();
   const compact = width < 480;
   const glassStyle = {
-    backgroundColor: dark ? 'rgba(39, 40, 38, 0.92)' : 'rgba(250, 249, 247, 0.92)',
+    backgroundColor: dark ? 'rgba(38, 35, 29, 0.94)' : 'rgba(255, 255, 255, 0.94)',
     backdropFilter: 'blur(16px)',
     WebkitBackdropFilter: 'blur(16px)',
   } as unknown as ViewStyle;

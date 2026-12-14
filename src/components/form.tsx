@@ -142,7 +142,7 @@ export function Button({
     textColor = 'textSelected';
   } else if (resolved === 'primary') {
     bgType = 'primary';
-    borderColor = theme.primary;
+    borderColor = theme.primaryBorder;
     textColor = 'primaryText';
   } else if (resolved === 'danger') {
     bgType = 'dangerBackground';
