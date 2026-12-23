@@ -2,6 +2,7 @@ import { isBookBarcode, isIsbn13, isJapaneseProductCode } from './barcode';
 import { guessLanguage } from './language';
 import { bookCodes, findSameBook, isbnKey, newId, titleKey, withCode } from './library';
 import type { NewBook } from './store';
+import { mergeBookTopics, normalizeBookTopics, normalizeSeries } from './topics';
 import type { LibraryBook } from './types';
 
 export const MAX_CHECKIN_TIMES = 20;
@@ -208,6 +209,9 @@ export function readyCheckinItems(items: CheckinItem[]): { book: NewBook; times:
       }
       if (!target.book.coverUrl && item.book.coverUrl) target.book.coverUrl = item.book.coverUrl;
       if (!target.book.author && item.book.author.trim()) target.book.author = item.book.author.trim();
+      if (!target.book.series && normalizeSeries(item.book.series)) target.book.series = normalizeSeries(item.book.series);
+      const mergedTopics = mergeBookTopics(target.book.topics, item.book.topics);
+      if (mergedTopics) target.book.topics = mergedTopics;
       byKey.set(tKey, existing);
       for (const k of codes) byKey.set(k, existing);
       continue;
@@ -215,7 +219,16 @@ export function readyCheckinItems(items: CheckinItem[]): { book: NewBook; times:
     const idx = out.length;
     byKey.set(tKey, idx);
     for (const k of codes) byKey.set(k, idx);
-    out.push({ book: { ...item.book, title, author: item.book.author.trim() }, times: item.times });
+    out.push({
+      book: {
+        ...item.book,
+        title,
+        author: item.book.author.trim(),
+        series: normalizeSeries(item.book.series),
+        topics: normalizeBookTopics(item.book.topics),
+      },
+      times: item.times,
+    });
   }
   return out;
 }

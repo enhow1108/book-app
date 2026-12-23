@@ -17,6 +17,19 @@ export type Child = {
   color?: string;
 };
 
+/** A topic tag definition: short name stored on books, plus an optional reference hint shown when picking tags. */
+export type TopicTag = {
+  id: string;
+  /** Short tag name stored on books, e.g. '情緒', '民主', '數學'. */
+  name: string;
+  /** Reference description shown only when selecting/managing tags, never stored in `book.topics`. */
+  hint?: string;
+  /** Display order; built-in topics use 0..9, custom topics append after. */
+  order?: number;
+  /** Marks a built-in topic as deleted so it stays hidden across sessions and cloud sync. */
+  deleted?: boolean;
+};
+
 /** A book in the family library, shared by all children. */
 export type LibraryBook = {
   id: string;
@@ -33,6 +46,10 @@ export type LibraryBook = {
   publishedAt?: string;
   /** A reading level from another app, such as 小花生's 花生級別, kept as written. */
   level?: string;
+  /** Topic tags for this book, stored strictly as short tag names (e.g. ['情緒', '數學']). */
+  topics?: string[];
+  /** Series / book set name (e.g. '屁屁偵探', '神奇樹屋'); series belong here rather than in `topics`. */
+  series?: string;
   /** When Google Books was last asked for a cover and had none, so it isn't asked again every time. */
   coverCheckedAt?: string;
   addedAt: string;

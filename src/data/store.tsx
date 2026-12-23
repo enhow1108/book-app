@@ -20,11 +20,26 @@ import {
   type LegacyState,
   type State,
 } from './library';
-import type { Book, BookStatus, Child, ImportRecord, LibraryBook, ReadingLog, ReadingMode } from './types';
+import {
+  isBuiltinTopicId,
+  mergeBookTopics,
+  nextTopicOrder,
+  normalizeBookTopics,
+  normalizeSeries,
+  normalizeTopicHint,
+  normalizeTopicName,
+  removeTopicFromBooks,
+  renameTopicInBooks,
+  resolveTopics,
+  topicKey,
+} from './topics';
+import type { Book, BookStatus, Child, ImportRecord, LibraryBook, ReadingLog, ReadingMode, TopicTag } from './types';
 
 // Where everything was kept before the database: one JSON string per version.
 const LEGACY_KEY = 'book-app/state/v2';
 const LEGACY_KEY_V1 = 'book-app/state/v1';
+
+type TopicResult = { ok: boolean; error?: string };
 
 type Store = {
   loaded: boolean;
@@ -37,6 +52,8 @@ type Store = {
   library: LibraryBook[];
   allLogs: ReadingLog[];
   imports: ImportRecord[];
+  /** Active topic tags: the 10 built-in defaults merged with any user edits and custom tags. */
+  topics: TopicTag[];
   /** The full state, for planning an import against what is already saved. */
   state: State;
   addChild: (child: Omit<Child, 'id'>) => void;
@@ -47,6 +64,9 @@ type Store = {
   updateBook: (id: string, patch: Partial<Omit<Book, 'id' | 'childId'>>) => void;
   /** Takes the book off the active child's shelf, with that child's logs of it. */
   removeBook: (id: string) => void;
+  addTopic: (input: { name: string; hint?: string }) => TopicResult;
+  updateTopic: (id: string, patch: { name: string; hint?: string }) => TopicResult;
+  removeTopic: (id: string) => void;
   addLog: (log: Omit<ReadingLog, 'id' | 'childId'>, childIds?: string[]) => void;
   /** Adds (or with -1 removes) one read of a book today, done in the given way, for the chosen child(ren) or active child. */
   changeReadsToday: (bookId: string, delta: 1 | -1, mode: ReadingMode, date?: string, childIds?: string[]) => void;
@@ -117,6 +137,7 @@ async function loadState(): Promise<{ state: State; meta: Record<string, string>
       // Newest first, like the in-memory order new logs are added in.
       logs: (tables.logs as ReadingLog[]).sort((a, b) => newestFirst(a.date, b.date)),
       imports: (tables.imports as ImportRecord[]).sort((a, b) => newestFirst(a.at, b.at)),
+      topics: (tables.topics ?? []) as TopicTag[],
     },
   };
 }
@@ -171,7 +192,14 @@ function onShelf(s: State, childId: string, bookId: string, status?: BookStatus)
   return { ...s, shelf: [{ id, childId, bookId, status, addedAt: new Date().toISOString() }, ...s.shelf] };
 }
 
-const TABLE_KEYS = { children: 'children', books: 'books', shelf: 'shelf', logs: 'logs', imports: 'imports' } as const;
+const TABLE_KEYS = {
+  children: 'children',
+  books: 'books',
+  shelf: 'shelf',
+  logs: 'logs',
+  imports: 'imports',
+  topics: 'topics',
+} as const;
 const rowKey = (table: Table, id: string) => `${table}/${id}`;
 
 /** Writes another device's changes into the state. Records are replaced whole; new logs keep the newest-first order. */
@@ -187,7 +215,7 @@ function withRemote(s: State, changes: Changes, applied: Map<string, Row | null>
     const known = new Set(rows.map((r) => r.id));
     const added = put.filter((r) => !known.has(r.id));
     if (added.length) {
-      rows = table === 'children' ? [...rows, ...added] : [...added, ...rows];
+      rows = table === 'children' || table === 'topics' ? [...rows, ...added] : [...added, ...rows];
       if (table === 'logs') (rows as ReadingLog[]).sort((a, b) => newestFirst(a.date, b.date));
       if (table === 'imports') (rows as ImportRecord[]).sort((a, b) => newestFirst(a.at, b.at));
     }
@@ -212,6 +240,42 @@ function localOnly(changes: Changes, applied: Map<string, Row | null>): Changes 
     any ||= put.length > 0 || remove.length > 0;
   }
   return any ? out : null;
+}
+
+function normalizeNewBook(book: NewBook): NewBook {
+  return {
+    ...book,
+    title: book.title.trim(),
+    author: book.author.trim(),
+    series: normalizeSeries(book.series),
+    topics: normalizeBookTopics(book.topics),
+  };
+}
+
+/** Fills missing details (barcodes, cover, author, series, topics) on an existing book; returns same object if unchanged. */
+function fillExistingBook(same: LibraryBook, incoming: NewBook): LibraryBook {
+  const coded = bookCodes(incoming).reduce((b, code) => withCode(b, code), same);
+  const coverUrl = same.coverUrl ?? incoming.coverUrl;
+  const author = same.author || incoming.author;
+  const series = same.series ?? normalizeSeries(incoming.series);
+  const mergedTopics = mergeBookTopics(same.topics, incoming.topics);
+  const topicsChanged =
+    (mergedTopics?.length ?? 0) !== (same.topics?.length ?? 0) ||
+    Boolean(mergedTopics?.some((t, i) => t !== same.topics?.[i]));
+  if (
+    coded === same &&
+    coverUrl === same.coverUrl &&
+    author === same.author &&
+    series === same.series &&
+    !topicsChanged
+  ) {
+    return same;
+  }
+  return { ...coded, coverUrl, author, series, topics: topicsChanged ? mergedTopics : same.topics };
+}
+
+function upsertTopicRow(rows: TopicTag[], row: TopicTag): TopicTag[] {
+  return rows.some((t) => t.id === row.id) ? rows.map((t) => (t.id === row.id ? row : t)) : [...rows, row];
 }
 
 /** Keeps child profiles, the family library, bookshelves and reading logs in a database on the device. */
@@ -267,6 +331,7 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
     });
   }, [state.books, state.shelf, activeId]);
   const logs = useMemo(() => state.logs.filter((l) => l.childId === activeId), [state.logs, activeId]);
+  const topics = useMemo(() => resolveTopics(state.topics), [state.topics]);
 
   // Every screen reads the store, and the tabs stay mounted, so a new store object redraws the whole app:
   // make one only when the data changes.
@@ -279,6 +344,7 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
     library: state.books,
     allLogs: state.logs,
     imports: state.imports,
+    topics,
     state,
     addChild: (child) =>
       setState((s) => {
@@ -300,16 +366,19 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
         };
       }),
     setActiveChild: (id) => setState((s) => ({ ...s, activeChildId: id })),
-    addBook: ({ status, ...book }) =>
+    addBook: ({ status, ...rawBook }) =>
       setState((s) => {
         const childId = s.activeChildId;
         const addedAt = new Date().toISOString();
+        const book = normalizeNewBook(rawBook);
         // A book the family already has is shared rather than added twice.
         const same = findSameBook(s.books, book);
-        const library: LibraryBook = same
-          ? withCode({ ...same, coverUrl: same.coverUrl ?? book.coverUrl, author: same.author || book.author }, book.isbn)
-          : { ...book, id: newId(), addedAt };
-        const books = same ? s.books.map((b) => (b.id === same.id ? library : b)) : [library, ...s.books];
+        const library: LibraryBook = same ? fillExistingBook(same, book) : { ...book, id: newId(), addedAt };
+        const books = same
+          ? library === same
+            ? s.books
+            : s.books.map((b) => (b.id === same.id ? library : b))
+          : [library, ...s.books];
         // Without a status the book only joins the family shelf; a child's own shelf gets it when they read it.
         if (!status || !childId) return { ...s, books };
         const id = shelfId(childId, library.id);
@@ -320,7 +389,12 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
       setState((s) => {
         const childId = s.activeChildId;
         const next = { ...s };
-        if (Object.keys(patch).length) next.books = s.books.map((b) => (b.id === id ? { ...b, ...patch } : b));
+        if (Object.keys(patch).length) {
+          const cleanPatch: Partial<LibraryBook> = { ...patch };
+          if ('topics' in patch) cleanPatch.topics = normalizeBookTopics(patch.topics);
+          if ('series' in patch) cleanPatch.series = normalizeSeries(patch.series);
+          next.books = s.books.map((b) => (b.id === id ? { ...b, ...cleanPatch } : b));
+        }
         if (status && childId) {
           const shelved = onShelf(next, childId, id, status);
           next.shelf = shelved.shelf.map((e) => (e.id === shelfId(childId, id) ? { ...e, status } : e));
@@ -339,6 +413,68 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
           },
           [id],
         );
+      }),
+    addTopic: ({ name, hint }) => {
+      const cleanName = normalizeTopicName(name);
+      if (!cleanName) return { ok: false, error: '請輸入標籤名稱。' };
+      const cleanKey = topicKey(cleanName);
+      if (topics.some((t) => topicKey(t.name) === cleanKey)) return { ok: false, error: '已經有這個標籤了。' };
+      const cleanHint = normalizeTopicHint(hint);
+      setState((s) => {
+        const current = resolveTopics(s.topics);
+        if (current.some((t) => topicKey(t.name) === cleanKey)) return s;
+        const deletedBuiltin = s.topics.find(
+          (t) => isBuiltinTopicId(t.id) && t.deleted && topicKey(t.name) === cleanKey,
+        );
+        const row: TopicTag = {
+          id: deletedBuiltin ? deletedBuiltin.id : newId(),
+          name: cleanName,
+          hint: cleanHint,
+          order: nextTopicOrder(s.topics),
+        };
+        return { ...s, topics: upsertTopicRow(s.topics, row) };
+      });
+      return { ok: true };
+    },
+    updateTopic: (id, { name, hint }) => {
+      const cleanName = normalizeTopicName(name);
+      if (!cleanName) return { ok: false, error: '請輸入標籤名稱。' };
+      const cleanKey = topicKey(cleanName);
+      if (topics.some((t) => t.id !== id && topicKey(t.name) === cleanKey)) {
+        return { ok: false, error: '已經有這個標籤了。' };
+      }
+      const cleanHint = normalizeTopicHint(hint);
+      setState((s) => {
+        const active = resolveTopics(s.topics);
+        const current = active.find((t) => t.id === id);
+        if (!current) return s;
+        if (active.some((t) => t.id !== id && topicKey(t.name) === cleanKey)) return s;
+        const updated: TopicTag = {
+          id: current.id,
+          name: cleanName,
+          hint: cleanHint,
+          order: current.order,
+        };
+        return {
+          ...s,
+          topics: upsertTopicRow(s.topics, updated),
+          books: renameTopicInBooks(s.books, current.name, cleanName),
+        };
+      });
+      return { ok: true };
+    },
+    removeTopic: (id) =>
+      setState((s) => {
+        const current = resolveTopics(s.topics).find((t) => t.id === id);
+        if (!current) return s;
+        const nextTopics = isBuiltinTopicId(id)
+          ? upsertTopicRow(s.topics, { ...current, deleted: true })
+          : s.topics.filter((t) => t.id !== id);
+        return {
+          ...s,
+          topics: nextTopics,
+          books: removeTopicFromBooks(s.books, current.name),
+        };
       }),
     addLog: (log, childIds) =>
       setState((s) => {
@@ -377,26 +513,22 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
         return onShelf(updated, next.childId, next.bookId);
       }),
     removeLog: (id) => setState((s) => ({ ...s, logs: s.logs.filter((l) => l.id !== id) })),
-    checkIn: ({ book, childId, mode, times, date }) =>
+    checkIn: ({ book: rawBook, childId, mode, times, date }) =>
       setState((s) => {
         if (times < 1 || !s.children.some((c) => c.id === childId)) return s;
+        const book = normalizeNewBook(rawBook);
         // The same book the family already has (by ISBN, else title) is read again rather than added twice.
         const same = findSameBook(s.books, book);
         const library: LibraryBook = same
-          ? withCode({ ...same, coverUrl: same.coverUrl ?? book.coverUrl, author: same.author || book.author }, book.isbn)
+          ? fillExistingBook(same, book)
           : { ...book, id: newId(), addedAt: new Date().toISOString() };
-        const changed =
-          !same ||
-          library.coverUrl !== same.coverUrl ||
-          library.author !== same.author ||
-          library.isbn !== same.isbn ||
-          library.codes !== same.codes;
         // Only a changed book is replaced, so sync doesn't upload it again for nothing.
-        const books = !changed
-          ? s.books
-          : same
-            ? s.books.map((b) => (b.id === same.id ? library : b))
-            : [library, ...s.books];
+        const books =
+          library === same
+            ? s.books
+            : same
+              ? s.books.map((b) => (b.id === same.id ? library : b))
+              : [library, ...s.books];
         return addReadsToday({ ...s, books, activeChildId: childId }, childId, library.id, mode, times, date);
       }),
     checkInBooks: ({ items, childIds, mode, date }) =>
@@ -413,7 +545,7 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
         const readsByBook = new Map<string, number>();
 
         for (const { book, times } of validItems) {
-          const cleanBook: NewBook = { ...book, title: book.title.trim(), author: book.author.trim() };
+          const cleanBook = normalizeNewBook(book);
           const found = finder.find(cleanBook);
           let id: string;
           if (!found) {
@@ -423,11 +555,8 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
             id = created.id;
           } else {
             const same = changed.get(found.id) ?? added.find((b) => b.id === found.id) ?? found;
-            const coded = bookCodes(cleanBook).reduce((b, code) => withCode(b, code), same);
-            const coverUrl = same.coverUrl ?? cleanBook.coverUrl;
-            const author = same.author || cleanBook.author;
-            if (coverUrl !== same.coverUrl || author !== same.author || coded !== same) {
-              const filled = { ...coded, coverUrl, author };
+            const filled = fillExistingBook(same, cleanBook);
+            if (filled !== same) {
               const i = added.indexOf(same);
               if (i >= 0) added[i] = filled;
               else changed.set(same.id, filled);
@@ -464,7 +593,8 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
         const changed = new Map<string, LibraryBook>();
         const added: LibraryBook[] = [];
         const ids: string[] = [];
-        for (const book of newBooks) {
+        for (const rawBook of newBooks) {
+          const book = normalizeNewBook(rawBook);
           const found = finder.find(book);
           if (!found) {
             const created: LibraryBook = { ...book, id: newId(), addedAt: new Date().toISOString() };
@@ -474,12 +604,8 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
             continue;
           }
           const same = changed.get(found.id) ?? added.find((b) => b.id === found.id) ?? found;
-          // A scanned barcode the book wasn't known by is remembered, so the next scan finds it.
-          const coded = bookCodes(book).reduce((b, code) => withCode(b, code), same);
-          const coverUrl = same.coverUrl ?? book.coverUrl;
-          const author = same.author || book.author;
-          if (coverUrl !== same.coverUrl || author !== same.author || coded !== same) {
-            const filled = { ...coded, coverUrl, author };
+          const filled = fillExistingBook(same, book);
+          if (filled !== same) {
             const i = added.indexOf(same);
             if (i >= 0) added[i] = filled;
             else changed.set(same.id, filled);
@@ -541,7 +667,7 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
     },
     applyRemote: (changes) => setState((s) => withRemote(s, changes, remoteApplied.current)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [state, loaded, activeChild, books, logs]);
+  }), [state, loaded, activeChild, books, logs, topics]);
 
   return <StoreContext.Provider value={store}>{content}</StoreContext.Provider>;
 }

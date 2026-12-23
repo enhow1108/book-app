@@ -138,4 +138,21 @@ describe('exportCsv', () => {
 
     expect(planImport([{ name: 'export.csv', text: csv }], original).logs).toEqual([]);
   });
+
+  test('series and topic tags survive CSV export and import round-trip', () => {
+    const s = state({
+      children: [child('k1', '小明')],
+      activeChildId: 'k1',
+      books: [book('b1', '生氣王子', { language: 'zh', series: '賴馬繪本', topics: ['情緒', '品格成長'] })],
+      logs: [{ id: 'l1', childId: 'k1', bookId: 'b1', date: '2026-10-18', times: 1, mode: 'mom' }],
+    });
+    const csv = exportCsv(s);
+    const plan = planImport([{ name: 'export.csv', text: csv }], state());
+    expect(plan.problems).toEqual([]);
+    expect(plan.books[0]).toMatchObject({
+      title: '生氣王子',
+      series: '賴馬繪本',
+      topics: ['情緒', '品格成長'],
+    });
+  });
 });

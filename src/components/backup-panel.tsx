@@ -45,12 +45,12 @@ export function BackupPanel() {
   }
 
   const a = plan?.added;
-  const nothing = a && !a.children && !a.books && !a.shelf && !a.logs && !a.imports;
+  const nothing = a && !a.children && !a.books && !a.shelf && !a.logs && !a.imports && !a.topics;
   return (
     <ThemedView type="backgroundElement" style={styles.card}>
       <ThemedText type="smallBold">完整備份</ThemedText>
       <ThemedText type="small" themeColor="textSecondary">
-        把孩子、書架（含封面照片和在讀/讀完了/想讀）和所有閱讀紀錄存成一個檔案，可以從分享選單存到 Google 雲端硬碟。還原只會加回 App 裡沒有的資料，不會刪掉或改掉現在的紀錄。
+        把孩子、書架（含封面照片、主題標籤、系列和在讀/讀完了/想讀）和所有閱讀紀錄存成一個檔案，可以從分享選單存到 Google 雲端硬碟。還原只會加回 App 裡沒有的資料，不會刪掉或改掉現在的紀錄。
       </ThemedText>
       <View style={styles.row}>
         <Button title="匯出備份檔" onPress={onBackup} />
@@ -63,7 +63,7 @@ export function BackupPanel() {
           <ThemedText type="small">
             {nothing
               ? '備份裡的資料 App 都已經有了，不用還原。'
-              : `會加回 ${a.logs} 次閱讀紀錄、${a.books} 本書、${a.shelf} 筆書架狀態${a.children ? `、${a.children} 個孩子` : ''}。`}
+              : `會加回 ${a.logs} 次閱讀紀錄、${a.books} 本書、${a.shelf} 筆書架狀態${a.children ? `、${a.children} 個孩子` : ''}${a.topics ? `、${a.topics} 個自訂標籤` : ''}。`}
           </ThemedText>
           <View style={styles.row}>
             <Button title="確認還原" onPress={onConfirm} disabled={nothing} />

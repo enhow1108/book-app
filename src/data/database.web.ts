@@ -3,7 +3,7 @@ import { TABLES, type Changes, type Row, type Saved, type Table } from './databa
 // SQLite on the web needs cross-origin isolation headers, which GitHub Pages can't send,
 // so the web build keeps the same tables in the browser's own database (IndexedDB) instead.
 const NAME = 'book-app';
-const VERSION = 1;
+const VERSION = 2;
 let opened: Promise<IDBDatabase> | undefined;
 
 function db() {

@@ -1,5 +1,5 @@
 /** The kinds of records kept on the device, one table (or object store) each. */
-export const TABLES = ['children', 'books', 'shelf', 'logs', 'imports'] as const;
+export const TABLES = ['children', 'books', 'shelf', 'logs', 'imports', 'topics'] as const;
 export type Table = (typeof TABLES)[number];
 
 export type Row = { id: string };

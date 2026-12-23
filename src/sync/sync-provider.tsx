@@ -35,6 +35,7 @@ const STATE_KEY: Record<Table, keyof State> = {
   shelf: 'shelf',
   logs: 'logs',
   imports: 'imports',
+  topics: 'topics',
 };
 
 const keyOf = (table: Table, id: string) => `${table}/${id}`;

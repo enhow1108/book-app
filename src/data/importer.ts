@@ -4,6 +4,7 @@ import { newestFirst } from './dates';
 import { guessLanguage } from './language';
 import { bookFinder, isbnKey, newId, shelfId, titleKey, type State } from './library';
 import { modeLabel } from './status';
+import { mergeBookTopics, normalizeSeries, parseTopicCell } from './topics';
 import type { BookLanguage, Child, ImportRecord, LibraryBook, ReadingLog, ReadingMode, ShelfEntry } from './types';
 
 type Field =
@@ -19,6 +20,8 @@ type Field =
   | 'mode'
   | 'language'
   | 'level'
+  | 'series'
+  | 'topics'
   | 'note';
 
 /** Column names the importer understands, in English or Chinese. Other columns are ignored. */
@@ -35,6 +38,8 @@ const ALIASES: Record<Field, string[]> = {
   mode: ['mode', '閱讀方式', '阅读方式'],
   language: ['language', '語言', '语言'],
   level: ['level', '級別', '级别', '花生級別', '花生级别'],
+  series: ['series', '系列', '套書', '套书', '系列套書', '系列套书'],
+  topics: ['topics', 'topic', '主題', '主题', '主題標籤', '主题标签', '標籤', '标签'],
   note: ['note', '備註', '备注', '心得'],
 };
 
@@ -121,6 +126,8 @@ type BookInfo = {
   publisher?: string;
   publishedAt?: string;
   level?: string;
+  series?: string;
+  topics?: string[];
   language: BookLanguage;
 };
 
@@ -137,6 +144,8 @@ function mergeInfo(a: BookInfo | undefined, b: BookInfo): BookInfo {
     publisher: a.publisher || b.publisher,
     publishedAt: a.publishedAt || b.publishedAt,
     level: a.level || b.level,
+    series: a.series || b.series,
+    topics: mergeBookTopics(a.topics, b.topics),
   };
 }
 
@@ -197,6 +206,8 @@ function readFile(file: ImportFile, books: Map<string, BookInfo>, problems: Impo
       publisher: cell('publisher') || split.publisher,
       publishedAt: parsePublished(cell('published')) ?? split.published,
       level: cell('level') || undefined,
+      series: normalizeSeries(cell('series')),
+      topics: parseTopicCell(cell('topics')),
       language: parseLanguage(cell('language'), title),
     };
     const bookKey = bookKeyOf(info);
@@ -271,6 +282,10 @@ export function planImport(files: ImportFile[], state: State): ImportPlan {
     if (existing) {
       if (!isNew.has(existing.id)) matchedBooks++;
       bookIdOf.set(key, existing.id);
+      const mergedTopics = mergeBookTopics(existing.topics, info.topics);
+      const topicsChanged =
+        (mergedTopics?.length ?? 0) !== (existing.topics?.length ?? 0) ||
+        Boolean(mergedTopics?.some((t, i) => t !== existing.topics?.[i]));
       const filled: LibraryBook = {
         ...existing,
         author: existing.author || info.author || '',
@@ -278,10 +293,12 @@ export function planImport(files: ImportFile[], state: State): ImportPlan {
         publisher: existing.publisher ?? info.publisher,
         publishedAt: existing.publishedAt ?? info.publishedAt,
         level: existing.level ?? info.level,
+        series: existing.series ?? info.series,
+        topics: topicsChanged ? mergedTopics : existing.topics,
       };
-      const changed = (['author', 'isbn', 'publisher', 'publishedAt', 'level'] as const).some(
-        (k) => filled[k] !== existing[k]
-      );
+      const changed =
+        topicsChanged ||
+        (['author', 'isbn', 'publisher', 'publishedAt', 'level', 'series'] as const).some((k) => filled[k] !== existing[k]);
       if (changed && !isNew.has(existing.id)) {
         if (filled.isbn && !existing.isbn && !updated.has(existing.id)) filledIsbn++;
         updated.set(existing.id, filled);
@@ -297,6 +314,8 @@ export function planImport(files: ImportFile[], state: State): ImportPlan {
       publisher: info.publisher,
       publishedAt: info.publishedAt,
       level: info.level,
+      series: info.series,
+      topics: info.topics,
       addedAt: at,
       importId,
     };
@@ -370,7 +389,22 @@ export function planImport(files: ImportFile[], state: State): ImportPlan {
   };
 }
 
-const EXPORT_HEADER = ['日期', '孩子', '書名', '次數', '閱讀方式', '作者', 'ISBN', '出版社', '出版年月', '語言', '級別', '備註'];
+const EXPORT_HEADER = [
+  '日期',
+  '孩子',
+  '書名',
+  '次數',
+  '閱讀方式',
+  '作者',
+  'ISBN',
+  '出版社',
+  '出版年月',
+  '語言',
+  '級別',
+  '系列',
+  '主題',
+  '備註',
+];
 
 /** All reading logs as CSV, in the same format the importer reads. */
 export function exportCsv(state: State): string {
@@ -392,6 +426,8 @@ export function exportCsv(state: State): string {
         b?.publishedAt ?? '',
         b?.language ?? '',
         b?.level ?? '',
+        b?.series ?? '',
+        (b?.topics ?? []).join('、'),
         l.note ?? '',
       ];
     });

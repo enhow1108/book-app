@@ -1,5 +1,5 @@
 import type { Changes, Row, Table } from './database-types';
-import type { BookStatus, Child, ImportRecord, LibraryBook, ReadingLog, ShelfEntry } from './types';
+import type { BookStatus, Child, ImportRecord, LibraryBook, ReadingLog, ShelfEntry, TopicTag } from './types';
 import { AVATARS } from './children';
 
 export type State = {
@@ -9,9 +9,10 @@ export type State = {
   shelf: ShelfEntry[];
   logs: ReadingLog[];
   imports: ImportRecord[];
+  topics: TopicTag[];
 };
 
-export const EMPTY_STATE: State = { children: [], books: [], shelf: [], logs: [], imports: [] };
+export const EMPTY_STATE: State = { children: [], books: [], shelf: [], logs: [], imports: [], topics: [] };
 
 export function newId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -75,6 +76,7 @@ const KEY_OF: Record<Table, keyof State> = {
   shelf: 'shelf',
   logs: 'logs',
   imports: 'imports',
+  topics: 'topics',
 };
 
 /**
@@ -122,7 +124,14 @@ export function diffStates(before: State, after: State): Changes | null {
 /** Everything in a state as one set of writes, for the first save after moving off the old storage. */
 export function allRows(state: State): Changes {
   return {
-    put: { children: state.children, books: state.books, shelf: state.shelf, logs: state.logs, imports: state.imports },
+    put: {
+      children: state.children,
+      books: state.books,
+      shelf: state.shelf,
+      logs: state.logs,
+      imports: state.imports,
+      topics: state.topics,
+    },
     remove: {},
     meta: { activeChildId: state.activeChildId ?? '', migrated: '1' },
   };
@@ -159,5 +168,5 @@ export function fromLegacy(old: LegacyState): State {
     if (!shelf.some((s) => s.id === id)) shelf.push({ id, childId, bookId: library.id, status, addedAt: book.addedAt });
   }
   const logs = old.logs.map((l) => ({ ...l, childId: l.childId ?? fallbackChild, bookId: bookIdOf.get(l.bookId) ?? l.bookId }));
-  return { children, activeChildId, books, shelf, logs, imports: [] };
+  return { children, activeChildId, books, shelf, logs, imports: [], topics: [] };
 }

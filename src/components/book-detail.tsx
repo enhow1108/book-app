@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,12 +9,14 @@ import { LogEditor } from '@/components/log-editor';
 import { Button, Field } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { SeriesField, TopicBadges, TopicPicker } from '@/components/topic-picker';
 import { Spacing } from '@/constants/theme';
 import { pickCoverPhoto } from '@/data/cover-photo';
 import { newestFirst, readCount, toDayKey } from '@/data/dates';
 import { LANGUAGES, languageLabel } from '@/data/language';
 import { ALL_READING_MODES, modeLabel, READING_MODES, STATUSES } from '@/data/status';
 import { useStore } from '@/data/store';
+import { normalizeSeries } from '@/data/topics';
 import type { BookLanguage, ReadingMode } from '@/data/types';
 
 const HISTORY_ROWS = 10;
@@ -39,6 +41,11 @@ export function BookDetail({ bookId, onClose }: { bookId: string; onClose: () =>
   // The day the +1 / − buttons add to or take from; today unless another day is picked.
   const [day, setDay] = useState(() => toDayKey(new Date()));
   const book = books.find((b) => b.id === bookId);
+  const [seriesDraft, setSeriesDraft] = useState(book?.series ?? '');
+  useEffect(() => {
+    setSeriesDraft(book?.series ?? '');
+  }, [book?.id, book?.series]);
+
   if (!book) return null;
 
   const bookLogs = logs.filter((l) => l.bookId === book.id);
@@ -138,6 +145,7 @@ export function BookDetail({ bookId, onClose }: { bookId: string; onClose: () =>
                   <ThemedText type="small" themeColor="textSecondary">
                     {[book.author, languageLabel(book.language)].filter(Boolean).join(' · ')}
                   </ThemedText>
+                  <TopicBadges series={book.series} topics={book.topics} centered />
                   <Button
                     title="改書名"
                     onPress={() => setEditing({ title: book.title, author: book.author, language: book.language })}
@@ -167,6 +175,24 @@ export function BookDetail({ bookId, onClose }: { bookId: string; onClose: () =>
                 />
               ))}
             </View>
+
+            <ThemedView type="backgroundElement" style={[styles.card, styles.history]}>
+              <ThemedText type="smallBold">系列與主題標籤</ThemedText>
+              <SeriesField
+                value={seriesDraft}
+                onChange={setSeriesDraft}
+                showSaveButton={normalizeSeries(seriesDraft) !== normalizeSeries(book.series)}
+                onCommit={(next) => {
+                  const clean = normalizeSeries(next);
+                  setSeriesDraft(clean ?? '');
+                  updateBook(book.id, { series: clean });
+                }}
+              />
+              <TopicPicker
+                value={book.topics ?? []}
+                onChange={(nextTopics) => updateBook(book.id, { topics: nextTopics })}
+              />
+            </ThemedView>
 
             <ThemedView type="backgroundElement" style={styles.card}>
               {children.length > 1 ? (

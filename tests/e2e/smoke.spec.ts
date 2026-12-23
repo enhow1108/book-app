@@ -467,3 +467,94 @@ test('history page has one row with each child and 全家 directly', async ({ pa
   await expect(shown(page, '心譯的書').first()).toBeVisible();
   await expect(shown(page, '瀚瀚的書').first()).toBeVisible();
 });
+
+test('topics and series: 10 default topics with hints, multi-select short names, custom/edited tags, and shelf filters', async ({
+  page,
+}) => {
+  await addChild(page, '小明');
+  await tab(page, '書架');
+  await button(page, '＋ 新增書籍').click();
+  const input = page.getByPlaceholder('ISBN、條碼或書名').filter({ visible: true }).first();
+  await input.fill('生氣王子');
+  await button(page, '加入').click();
+  await button(page, '補充資訊').click();
+
+  // All 10 default topic short names are available; series goes into its own field.
+  for (const name of ['情緒', '民主', '數學', '科普自然', '生活習慣', '幽默冒險', '品格成長', '歷史文化', '藝術美感', '語文認知']) {
+    await expect(button(page, name)).toBeVisible();
+  }
+  await page.getByPlaceholder('系列套書（選填，例如：屁屁偵探）').filter({ visible: true }).first().fill('賴馬繪本');
+  await button(page, '參考說明').click();
+  await expect(shown(page, '情緒覺察、自信、害怕、同理心、人際與友誼').first()).toBeVisible();
+  // Select two tags while viewing reference hints; only short names are stored on the book.
+  await button(page, '情緒').click();
+  await button(page, '品格成長').click();
+  await button(page, '收起說明').click();
+  await button(page, '加入全家書架').click();
+
+  // Add a second book in a different series & topic.
+  await input.fill('屁屁偵探1');
+  await button(page, '加入').click();
+  await button(page, '補充資訊').click();
+  await page.getByPlaceholder('系列套書（選填，例如：屁屁偵探）').filter({ visible: true }).first().fill('屁屁偵探');
+  await button(page, '幽默冒險').click();
+  await button(page, '加入全家書架').click();
+  await button(page, '收起').click();
+
+  // List view shows series and short topic badges (NOT hint descriptions).
+  await button(page, '清單').click();
+  await expect(shown(page, '系列：賴馬繪本').first()).toBeVisible();
+  await expect(shown(page, '情緒').first()).toBeVisible();
+  await expect(shown(page, '品格成長').first()).toBeVisible();
+  await expect(shown(page, '情緒覺察、自信、害怕、同理心、人際與友誼')).toHaveCount(0);
+
+  // Filter bookshelf by topic and by series.
+  await button(page, '情緒 1').click();
+  await expect(shown(page, '生氣王子').first()).toBeVisible();
+  await expect(shown(page, '屁屁偵探1')).toHaveCount(0);
+  await button(page, '全部主題').click();
+
+  await button(page, '系列：屁屁偵探 1').click();
+  await expect(shown(page, '屁屁偵探1').first()).toBeVisible();
+  await expect(shown(page, '生氣王子')).toHaveCount(0);
+  await button(page, '全部系列').click();
+
+  // Open 主題標籤 manager to add a custom topic and edit an existing one.
+  await button(page, '主題標籤').click();
+  await expect(shown(page, '新增主題標籤').first()).toBeVisible();
+  await page.getByPlaceholder('新標籤名稱（簡短詞，例如：音樂律動）').fill('睡前晚安');
+  await page.getByPlaceholder('參考說明（選填，選標籤時顯示）').fill('舒緩、入睡故事');
+  await button(page, '新增標籤').click();
+  await expect(shown(page, '睡前晚安').first()).toBeVisible();
+  await expect(shown(page, '舒緩、入睡故事').first()).toBeVisible();
+
+  // Rename 情緒 -> 情緒覺察 and confirm the existing book updates.
+  await button(page, '編輯').click();
+  await page.getByPlaceholder('標籤名稱', { exact: true }).fill('情緒覺察');
+  await button(page, '儲存標籤').click();
+  await expect(shown(page, '情緒覺察').first()).toBeVisible();
+  await button(page, '關閉').click();
+
+  await expect(shown(page, '情緒覺察 1').first()).toBeVisible();
+  await expect(shown(page, '情緒 1')).toHaveCount(0);
+
+  // Open BookDetail to tag an existing book with the new custom topic and edit series directly.
+  await shown(page, '生氣王子').first().click();
+  await expect(shown(page, '系列與主題標籤').first()).toBeVisible();
+  await button(page, '睡前晚安').click();
+  await expect(shown(page, '睡前晚安：舒緩、入睡故事').first()).toBeVisible();
+  await page.getByPlaceholder('系列套書（選填，例如：屁屁偵探）').filter({ visible: true }).first().fill('情緒繪本套書');
+  await button(page, '儲存系列').click();
+  await expect(shown(page, '系列：情緒繪本套書').first()).toBeVisible();
+  await button(page, '關閉').click();
+
+  // Reload and verify custom tag, renamed tag, and updated series all persisted.
+  await page.reload();
+  await tab(page, '書架');
+  await button(page, '清單').click();
+  await expect(shown(page, '系列：情緒繪本套書').first()).toBeVisible();
+  await expect(shown(page, '睡前晚安 1').first()).toBeVisible();
+  await expect(shown(page, '情緒覺察 1').first()).toBeVisible();
+});
+
+

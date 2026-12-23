@@ -6,6 +6,7 @@ import { Button, Field } from '@/components/form';
 import { IsbnScanner } from '@/components/isbn-scanner';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { SeriesField, TopicBadges, TopicPicker } from '@/components/topic-picker';
 import { Spacing } from '@/constants/theme';
 import {
   addCodeItem,
@@ -233,6 +234,7 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
                           : `${STATUS_TEXT.missing}（條碼 ${item.code}）`
                         : STATUS_TEXT[item.status]}
                     </ThemedText>
+                    {!showEditor ? <TopicBadges series={item.book.series} topics={item.book.topics} /> : null}
                   </View>
                   {item.status === 'manual' || item.status === 'found' ? (
                     <Button
@@ -277,6 +279,15 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
                         />
                       ))}
                     </View>
+                    <SeriesField
+                      value={item.book.series ?? ''}
+                      onChange={(series) => updateItem(item.id, (i) => ({ ...i, book: { ...i.book, series } }))}
+                    />
+                    <TopicPicker
+                      compact
+                      value={item.book.topics ?? []}
+                      onChange={(topics) => updateItem(item.id, (i) => ({ ...i, book: { ...i.book, topics } }))}
+                    />
                   </View>
                 ) : null}
               </ThemedView>

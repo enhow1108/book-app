@@ -7,6 +7,7 @@ import { Button, Field } from '@/components/form';
 import { IsbnScanner } from '@/components/isbn-scanner';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { SeriesField, TopicBadges, TopicPicker } from '@/components/topic-picker';
 import { Spacing } from '@/constants/theme';
 import {
   addCodeItem,
@@ -265,6 +266,7 @@ export function ScanCheckin({
                           : `查不到這本書（條碼 ${item.code}）。請輸入書名（書架上有的書可以從下面選），打卡後下次掃同一個條碼就會直接帶出來。`
                         : STATUS_TEXT[item.status]}
                     </ThemedText>
+                    {!showEditor ? <TopicBadges series={item.book.series} topics={item.book.topics} /> : null}
                   </View>
                   <Button title="✕" onPress={() => setItems((list) => list.filter((i) => i.id !== item.id))} />
                 </View>
@@ -303,6 +305,15 @@ export function ScanCheckin({
                         />
                       ))}
                     </View>
+                    <SeriesField
+                      value={item.book.series ?? ''}
+                      onChange={(series) => updateItem(item.id, (i) => ({ ...i, book: { ...i.book, series } }))}
+                    />
+                    <TopicPicker
+                      compact
+                      value={item.book.topics ?? []}
+                      onChange={(topics) => updateItem(item.id, (i) => ({ ...i, book: { ...i.book, topics } }))}
+                    />
                   </View>
                 ) : null}
 

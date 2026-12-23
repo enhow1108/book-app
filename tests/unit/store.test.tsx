@@ -36,6 +36,7 @@ function resetDb(seed = state()) {
     shelf: new Map(seed.shelf.map((r) => [r.id, r])),
     logs: new Map(seed.logs.map((r) => [r.id, r])),
     imports: new Map(seed.imports.map((r) => [r.id, r])),
+    topics: new Map(seed.topics.map((r) => [r.id, r])),
   };
   mockDb.meta = { migrated: '1', activeChildId: seed.activeChildId ?? '' };
   mockDb.writes = [];
@@ -362,4 +363,62 @@ test('addBooks can check in scanned books for multiple children at once', async 
   expect(reads(result.current.allLogs.filter((l) => l.childId === 'k1'))).toBe(2);
   expect(reads(result.current.allLogs.filter((l) => l.childId === 'k2'))).toBe(2);
 });
+
+test('topics start with 10 defaults, support adding/editing/renaming/deleting and sync to books', async () => {
+  const { result } = await openStore(twoKids);
+  expect(result.current.topics).toHaveLength(10);
+  expect(result.current.topics[0]).toMatchObject({
+    name: '情緒',
+    hint: '情緒覺察、自信、害怕、同理心、人際與友誼',
+  });
+
+  // Add a book with short topic names and a series.
+  await act(() =>
+    result.current.addBook({
+      title: '生氣王子',
+      author: '賴馬',
+      language: 'zh',
+      series: ' 賴馬繪本 ',
+      topics: ['情緒', '品格成長', '情緒'],
+    }),
+  );
+  const bookId = result.current.library[0].id;
+  expect(result.current.library[0]).toMatchObject({
+    series: '賴馬繪本',
+    topics: ['情緒', '品格成長'],
+  });
+
+  // Reject duplicate topic name, allow adding custom topic.
+  expect(result.current.addTopic({ name: '情緒' }).ok).toBe(false);
+  let res: { ok: boolean; error?: string } = { ok: false };
+  await act(() => {
+    res = result.current.addTopic({ name: '睡前晚安', hint: '舒緩入睡' });
+  });
+  expect(res.ok).toBe(true);
+  expect(result.current.topics).toHaveLength(11);
+  expect(result.current.topics.at(-1)).toMatchObject({ name: '睡前晚安', hint: '舒緩入睡' });
+
+  // Renaming a built-in topic updates books referencing it.
+  await act(() => {
+    res = result.current.updateTopic('builtin:emotion', { name: '情緒覺察', hint: '新參考說明' });
+  });
+  expect(res.ok).toBe(true);
+  expect(result.current.topics[0]).toMatchObject({ name: '情緒覺察', hint: '新參考說明' });
+  expect(result.current.library.find((b) => b.id === bookId)?.topics).toEqual(['情緒覺察', '品格成長']);
+
+  // Deleting a built-in topic hides it and removes it from books; re-adding revives cleanly.
+  await act(() => result.current.removeTopic('builtin:emotion'));
+  expect(result.current.topics.some((t) => t.id === 'builtin:emotion')).toBe(false);
+  expect(result.current.library.find((b) => b.id === bookId)?.topics).toEqual(['品格成長']);
+
+  await act(() => {
+    res = result.current.addTopic({ name: '情緒覺察', hint: '重新加回' });
+  });
+  expect(res.ok).toBe(true);
+  expect(result.current.topics.some((t) => t.name === '情緒覺察' && t.hint === '重新加回')).toBe(true);
+
+  await flush();
+  expect(mockDb.tables.topics.size).toBeGreaterThanOrEqual(2);
+});
+
 

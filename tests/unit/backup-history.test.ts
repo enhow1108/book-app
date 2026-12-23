@@ -14,14 +14,26 @@ const full = state({
 });
 
 describe('full backup', () => {
-  test('restoring into an empty app brings back everything, cover photos and statuses included', () => {
-    const plan = planRestore(backupJson(full), state());
-    expect(plan.added).toEqual({ children: 2, books: 2, shelf: 2, logs: 2, imports: 1 });
+  test('restoring into an empty app brings back everything, cover photos, topics and statuses included', () => {
+    const withTopics = {
+      ...full,
+      topics: [{ id: 'custom-topic-1', name: '睡前晚安', hint: '晚安故事', order: 10 }],
+    };
+    const plan = planRestore(backupJson(withTopics), state());
+    expect(plan.added).toEqual({ children: 2, books: 2, shelf: 2, logs: 2, imports: 1, topics: 1 });
     const restored = plan.apply(state());
-    const { activeChildId: _a, ...want } = full;
+    const { activeChildId: _a, ...want } = withTopics;
     const { activeChildId, ...got } = restored;
     expect(got).toEqual(want);
     expect(activeChildId).toBe('k1');
+  });
+
+  test('older v1 backups created without a topics list still restore cleanly', () => {
+    const raw = JSON.parse(backupJson(full));
+    delete raw.data.topics;
+    const plan = planRestore(JSON.stringify(raw), state());
+    expect(plan.added).toEqual({ children: 2, books: 2, shelf: 2, logs: 2, imports: 1, topics: 0 });
+    expect(plan.apply(state()).topics).toEqual([]);
   });
 
   test('restoring only adds: nothing already in the app is changed or removed', () => {
