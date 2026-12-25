@@ -1,11 +1,31 @@
 import { AVATARS } from './children';
 import { parseCsv, toCsv } from './csv';
 import { newestFirst } from './dates';
-import { guessLanguage } from './language';
+import { bookHoldingStatus, parseHoldingStatus } from './holding';
+import { bookLanguage, guessLanguage } from './language';
 import { bookFinder, isbnKey, newId, shelfId, titleKey, type State } from './library';
 import { modeLabel } from './status';
-import { mergeBookTopics, normalizeSeries, parseTopicCell } from './topics';
-import type { BookLanguage, Child, ImportRecord, LibraryBook, ReadingLog, ReadingMode, ShelfEntry } from './types';
+import {
+  mergeBookTopics,
+  mergeSeries,
+  normalizeSeries,
+  parseSeriesVolume,
+  parseTopicCell,
+  sameSeries,
+  seriesName,
+  seriesVolume,
+} from './topics';
+import type {
+  BookLanguage,
+  BookSeries,
+  Child,
+  HoldingStatus,
+  ImportRecord,
+  LibraryBook,
+  ReadingLog,
+  ReadingMode,
+  ShelfEntry,
+} from './types';
 
 type Field =
   | 'date'
@@ -19,8 +39,11 @@ type Field =
   | 'publisherPublished'
   | 'mode'
   | 'language'
+  | 'isBilingual'
+  | 'holdingStatus'
   | 'level'
   | 'series'
+  | 'volume'
   | 'topics'
   | 'note';
 
@@ -36,9 +59,12 @@ const ALIASES: Record<Field, string[]> = {
   published: ['published', '出版年月', '出版日期'],
   publisherPublished: ['publisher_published', '出版社/出版年月'],
   mode: ['mode', '閱讀方式', '阅读方式'],
-  language: ['language', '語言', '语言'],
+  language: ['language', '語言', '语言', '主語言', '主语言'],
+  isBilingual: ['isbilingual', 'bilingual', '雙語', '雙語書', '双语', '双语书'],
+  holdingStatus: ['holdingstatus', 'holding', '目前狀態', '持有狀態', '狀態', '状态'],
   level: ['level', '級別', '级别', '花生級別', '花生级别'],
   series: ['series', '系列', '套書', '套书', '系列套書', '系列套书'],
+  volume: ['volume', 'vol', '集數', '集数', '卷數', '卷数'],
   topics: ['topics', 'topic', '主題', '主题', '主題標籤', '主题标签', '標籤', '标签'],
   note: ['note', '備註', '备注', '心得'],
 };
@@ -116,7 +142,16 @@ function parseLanguage(raw: string, title: string): BookLanguage {
   if (['zh', '中文', 'chinese'].includes(v)) return 'zh';
   if (['en', '英文', 'english'].includes(v)) return 'en';
   if (['ja', 'jp', '日文', '日語', '日语', '日本語', 'japanese'].includes(v)) return 'ja';
+  if (['nan', '台語', '台语', '臺語', '閩南語', 'taiwanese'].includes(v)) return 'nan';
+  if (['unassigned', '未分類', '未分类'].includes(v)) return 'unassigned';
   return guessLanguage(title);
+}
+
+function parseBooleanFlag(raw: string): boolean | undefined {
+  const v = raw.trim().toLowerCase();
+  if (['1', 'true', 'yes', 'y', '是', '雙語', '雙語書', '双语'].includes(v)) return true;
+  if (['0', 'false', 'no', 'n', '否'].includes(v)) return false;
+  return undefined;
 }
 
 type BookInfo = {
@@ -126,8 +161,10 @@ type BookInfo = {
   publisher?: string;
   publishedAt?: string;
   level?: string;
-  series?: string;
+  series?: BookSeries;
   topics?: string[];
+  holdingStatus?: HoldingStatus;
+  isBilingual?: boolean;
   language: BookLanguage;
 };
 
@@ -144,8 +181,10 @@ function mergeInfo(a: BookInfo | undefined, b: BookInfo): BookInfo {
     publisher: a.publisher || b.publisher,
     publishedAt: a.publishedAt || b.publishedAt,
     level: a.level || b.level,
-    series: a.series || b.series,
+    series: mergeSeries(a.series, b.series),
     topics: mergeBookTopics(a.topics, b.topics),
+    holdingStatus: a.holdingStatus ?? b.holdingStatus,
+    isBilingual: a.isBilingual ?? b.isBilingual,
   };
 }
 
@@ -199,6 +238,10 @@ function readFile(file: ImportFile, books: Map<string, BookInfo>, problems: Impo
       problems.push({ file: file.name, line, message: `閱讀方式看不懂：「${modeRaw}」，這列會當成未記錄。` });
     }
     const split = splitPublisher(cell('publisherPublished'));
+    const rawSeriesName = cell('series');
+    const parsedSeries = rawSeriesName
+      ? normalizeSeries({ name: rawSeriesName, volume: parseSeriesVolume(cell('volume')) })
+      : undefined;
     const info: BookInfo = {
       title,
       author: cell('author') || undefined,
@@ -206,8 +249,10 @@ function readFile(file: ImportFile, books: Map<string, BookInfo>, problems: Impo
       publisher: cell('publisher') || split.publisher,
       publishedAt: parsePublished(cell('published')) ?? split.published,
       level: cell('level') || undefined,
-      series: normalizeSeries(cell('series')),
+      series: parsedSeries,
       topics: parseTopicCell(cell('topics')),
+      holdingStatus: parseHoldingStatus(cell('holdingStatus')),
+      isBilingual: parseBooleanFlag(cell('isBilingual')),
       language: parseLanguage(cell('language'), title),
     };
     const bookKey = bookKeyOf(info);
@@ -286,6 +331,13 @@ export function planImport(files: ImportFile[], state: State): ImportPlan {
       const topicsChanged =
         (mergedTopics?.length ?? 0) !== (existing.topics?.length ?? 0) ||
         Boolean(mergedTopics?.some((t, i) => t !== existing.topics?.[i]));
+      const mergedSeriesVal = mergeSeries(existing.series, info.series);
+      const seriesChanged = !sameSeries(existing.series, mergedSeriesVal);
+      const nextHolding =
+        bookHoldingStatus(existing) === 'unknown' && info.holdingStatus && info.holdingStatus !== 'unknown'
+          ? info.holdingStatus
+          : existing.holdingStatus;
+      const nextBilingual = existing.isBilingual ?? info.isBilingual;
       const filled: LibraryBook = {
         ...existing,
         author: existing.author || info.author || '',
@@ -293,12 +345,17 @@ export function planImport(files: ImportFile[], state: State): ImportPlan {
         publisher: existing.publisher ?? info.publisher,
         publishedAt: existing.publishedAt ?? info.publishedAt,
         level: existing.level ?? info.level,
-        series: existing.series ?? info.series,
+        series: seriesChanged ? mergedSeriesVal : existing.series,
         topics: topicsChanged ? mergedTopics : existing.topics,
+        holdingStatus: nextHolding,
+        isBilingual: nextBilingual,
       };
       const changed =
         topicsChanged ||
-        (['author', 'isbn', 'publisher', 'publishedAt', 'level', 'series'] as const).some((k) => filled[k] !== existing[k]);
+        seriesChanged ||
+        (['author', 'isbn', 'publisher', 'publishedAt', 'level', 'holdingStatus', 'isBilingual'] as const).some(
+          (k) => filled[k] !== existing[k],
+        );
       if (changed && !isNew.has(existing.id)) {
         if (filled.isbn && !existing.isbn && !updated.has(existing.id)) filledIsbn++;
         updated.set(existing.id, filled);
@@ -310,6 +367,8 @@ export function planImport(files: ImportFile[], state: State): ImportPlan {
       title: info.title,
       author: info.author ?? '',
       language: info.language,
+      isBilingual: info.isBilingual,
+      holdingStatus: info.holdingStatus,
       isbn: info.isbn,
       publisher: info.publisher,
       publishedAt: info.publishedAt,
@@ -400,8 +459,11 @@ const EXPORT_HEADER = [
   '出版社',
   '出版年月',
   '語言',
+  '雙語',
+  '目前狀態',
   '級別',
   '系列',
+  '集數',
   '主題',
   '備註',
 ];
@@ -414,6 +476,7 @@ export function exportCsv(state: State): string {
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((l) => {
       const b = books.get(l.bookId);
+      const vol = seriesVolume(b?.series);
       return [
         l.date,
         names.get(l.childId) ?? '',
@@ -424,9 +487,12 @@ export function exportCsv(state: State): string {
         b?.isbn ?? '',
         b?.publisher ?? '',
         b?.publishedAt ?? '',
-        b?.language ?? '',
+        b ? bookLanguage(b) : '',
+        b?.isBilingual ? '是' : '',
+        b ? bookHoldingStatus(b) : '',
         b?.level ?? '',
-        b?.series ?? '',
+        seriesName(b?.series) ?? '',
+        vol !== null ? String(vol) : '',
         (b?.topics ?? []).join('、'),
         l.note ?? '',
       ];

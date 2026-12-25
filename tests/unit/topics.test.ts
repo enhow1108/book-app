@@ -1,6 +1,8 @@
 import {
   allSeries,
+  compareBySeriesVolume,
   DEFAULT_TOPICS,
+  formatSeries,
   mergeBookTopics,
   normalizeBookTopics,
   normalizeSeries,
@@ -42,10 +44,23 @@ describe('topic & series normalization helpers', () => {
     expect(mergeBookTopics(undefined, undefined)).toBeUndefined();
   });
 
-  test('normalizeSeries trims or clears blank strings', () => {
-    expect(normalizeSeries('  屁屁偵探  ')).toBe('屁屁偵探');
+  test('normalizeSeries accepts both structured BookSeries and legacy plain strings', () => {
+    expect(normalizeSeries('  屁屁偵探  ')).toEqual({ name: '屁屁偵探', volume: null });
+    expect(normalizeSeries({ name: ' 神奇樹屋 ', volume: 3 })).toEqual({ name: '神奇樹屋', volume: 3 });
+    expect(formatSeries({ name: '神奇樹屋', volume: 3 })).toBe('神奇樹屋 第3集');
+    expect(formatSeries('屁屁偵探')).toBe('屁屁偵探');
     expect(normalizeSeries('   ')).toBeUndefined();
     expect(normalizeSeries(undefined)).toBeUndefined();
+  });
+
+  test('compareBySeriesVolume sorts ascending by volume with null volumes last', () => {
+    const list = [
+      book('u', '神奇樹屋 番外', { series: { name: '神奇樹屋', volume: null } }),
+      book('v10', '神奇樹屋10', { series: { name: '神奇樹屋', volume: 10 } }),
+      book('v2', '神奇樹屋2', { series: { name: '神奇樹屋', volume: 2 } }),
+      book('v1', '神奇樹屋1', { series: { name: '神奇樹屋', volume: 1 } }),
+    ];
+    expect([...list].sort(compareBySeriesVolume).map((b) => b.id)).toEqual(['v1', 'v2', 'v10', 'u']);
   });
 
   test('parseTopicCell splits multi-tag CSV strings cleanly', () => {
@@ -55,7 +70,7 @@ describe('topic & series normalization helpers', () => {
 
   test('allSeries lists unique series sorted by book count then name', () => {
     const books = [
-      book('1', '屁屁偵探1', { series: '屁屁偵探' }),
+      book('1', '屁屁偵探1', { series: { name: '屁屁偵探', volume: 1 } }),
       book('2', '神奇樹屋1', { series: '神奇樹屋' }),
       book('3', '屁屁偵探2', { series: ' 屁屁偵探 ' }),
       book('4', '單本繪本'),

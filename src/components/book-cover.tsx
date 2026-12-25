@@ -53,10 +53,17 @@ function colorFor(title: string) {
 }
 
 /** A book's cover, falling back to a colored cover with the title when no image can be found. */
-export function BookCover({ book, width = 48 }: { book: Pick<Book, 'title' | 'coverUrl' | 'isbn'>; width?: number }) {
+export function BookCover({
+  book,
+  width = 48,
+}: {
+  book: Pick<Book, 'title' | 'coverUrl' | 'isbn' | 'holdingStatus'>;
+  width?: number;
+}) {
   const [, setMisses] = useState(0);
   const size = { width, height: Math.round(width * 1.45) };
   const source = coverSources(book)[0];
+  const isLibrary = book.holdingStatus === 'library' && width >= 32;
 
   // The colored cover is drawn first and the image laid over it once it loads,
   // so the shelf is never blank while covers are on their way.
@@ -80,6 +87,16 @@ export function BookCover({ book, width = 48 }: { book: Pick<Book, 'title' | 'co
           }}
         />
       ) : null}
+      {isLibrary ? (
+        <View
+          accessibilityLabel="圖書館借閱中"
+          style={[
+            styles.libraryBadge,
+            width < 56 ? styles.libraryBadgeSmall : styles.libraryBadgeRegular,
+          ]}>
+          <Text style={width < 56 ? styles.libraryIconSmall : styles.libraryIconRegular}>🏛</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -88,4 +105,18 @@ const styles = StyleSheet.create({
   cover: { borderRadius: Spacing.one },
   placeholder: { padding: Spacing.one, overflow: 'hidden', justifyContent: 'center', alignItems: 'center' },
   title: { color: 'white', fontWeight: '700', textAlign: 'center' },
+  libraryBadge: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    backgroundColor: 'rgba(253, 249, 236, 0.94)',
+    borderWidth: 1,
+    borderColor: '#D4B45A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  libraryBadgeSmall: { width: 16, height: 16, borderRadius: 8 },
+  libraryBadgeRegular: { width: 22, height: 22, borderRadius: 11 },
+  libraryIconSmall: { fontSize: 9, lineHeight: 11 },
+  libraryIconRegular: { fontSize: 12, lineHeight: 14 },
 });

@@ -6,66 +6,138 @@ import { Button, Field } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
+import { bookHoldingStatus, holdingShortLabel } from '@/data/holding';
 import { searchKey } from '@/data/search';
 import { useStore } from '@/data/store';
-import { allSeries, normalizeBookTopics, normalizeSeries, topicKey } from '@/data/topics';
-import type { TopicTag } from '@/data/types';
+import {
+  allSeries,
+  formatSeries,
+  normalizeBookTopics,
+  normalizeSeries,
+  parseSeriesVolume,
+  seriesName,
+  seriesVolume,
+  topicKey,
+} from '@/data/topics';
+import type { BookSeries, HoldingStatus, TopicTag } from '@/data/types';
 import { useTheme } from '@/hooks/use-theme';
 
-/** Compact MUJI badges for a book's series and topic tags. */
+/** Compact MUJI badges for a book's holding status, bilingual mark, series, and topic tags. */
 export function TopicBadges({
   series,
   topics,
+  holdingStatus,
+  isBilingual,
   centered,
+  onPressSeries,
+  onPressTopic,
 }: {
-  series?: string;
+  series?: BookSeries | string;
   topics?: readonly string[];
+  holdingStatus?: HoldingStatus;
+  isBilingual?: boolean;
   centered?: boolean;
+  /** When set, tapping the series badge jumps back to the bookshelf filtered to this series. */
+  onPressSeries?: (name: string) => void;
+  /** When set, tapping a topic badge jumps back to the bookshelf filtered to this topic. */
+  onPressTopic?: (name: string) => void;
 }) {
   const theme = useTheme();
-  const cleanSeries = normalizeSeries(series);
+  const sName = seriesName(series);
+  const sLabel = formatSeries(series);
   const cleanTopics = normalizeBookTopics(topics) ?? [];
-  if (!cleanSeries && cleanTopics.length === 0) return null;
+  const holding = holdingStatus ? bookHoldingStatus({ holdingStatus }) : undefined;
+  const showHolding = holding && holding !== 'unknown';
+
+  if (!sLabel && cleanTopics.length === 0 && !showHolding && !isBilingual) return null;
 
   return (
     <View style={[styles.badgeRow, centered && styles.centered]}>
-      {cleanSeries ? (
-        <ThemedView
-          type="backgroundControl"
-          style={[styles.badge, { borderColor: theme.border }]}>
+      {showHolding ? (
+        <ThemedView type="backgroundControl" style={[styles.badge, { borderColor: theme.border }]}>
           <ThemedText type="small" themeColor="textSecondary">
-            系列：{cleanSeries}
+            {holding === 'library' ? '🏛 ' : ''}
+            {holdingShortLabel(holding)}
           </ThemedText>
         </ThemedView>
       ) : null}
-      {cleanTopics.map((name) => (
-        <ThemedView
-          key={name}
-          type="backgroundSelected"
-          style={[styles.badge, { borderColor: theme.borderSelected }]}>
-          <ThemedText type="small" themeColor="textSelected">
-            {name}
+      {isBilingual ? (
+        <ThemedView type="backgroundControl" style={[styles.badge, { borderColor: theme.border }]}>
+          <ThemedText type="small" themeColor="textSecondary">
+            雙語書
           </ThemedText>
         </ThemedView>
-      ))}
+      ) : null}
+      {sLabel && sName ? (
+        onPressSeries ? (
+          <Pressable
+            onPress={() => onPressSeries(sName)}
+            accessibilityRole="button"
+            accessibilityLabel={`篩選系列「${sName}」`}
+            style={({ pressed }) => pressed && styles.pressed}>
+            <ThemedView type="backgroundControl" style={[styles.badge, { borderColor: theme.borderSelected }]}>
+              <ThemedText type="small" themeColor="link">
+                系列：{sLabel}
+              </ThemedText>
+            </ThemedView>
+          </Pressable>
+        ) : (
+          <ThemedView type="backgroundControl" style={[styles.badge, { borderColor: theme.border }]}>
+            <ThemedText type="small" themeColor="textSecondary">
+              系列：{sLabel}
+            </ThemedText>
+          </ThemedView>
+        )
+      ) : null}
+      {cleanTopics.map((name) =>
+        onPressTopic ? (
+          <Pressable
+            key={name}
+            onPress={() => onPressTopic(name)}
+            accessibilityRole="button"
+            accessibilityLabel={`篩選標籤「${name}」`}
+            style={({ pressed }) => pressed && styles.pressed}>
+            <ThemedView
+              type="backgroundSelected"
+              style={[styles.badge, { borderColor: theme.borderSelected }]}>
+              <ThemedText type="small" themeColor="textSelected">
+                {name}
+              </ThemedText>
+            </ThemedView>
+          </Pressable>
+        ) : (
+          <ThemedView
+            key={name}
+            type="backgroundSelected"
+            style={[styles.badge, { borderColor: theme.borderSelected }]}>
+            <ThemedText type="small" themeColor="textSelected">
+              {name}
+            </ThemedText>
+          </ThemedView>
+        ),
+      )}
     </View>
   );
 }
 
 /**
- * Input for a book's series / book set (`series` field), with one-tap suggestions from
- * existing series in the family library.
+ * Input for a book's series / book set (`series: { name, volume }`), with optional volume number
+ * and one-tap suggestions from existing series in the family library.
  */
 export function SeriesField({
   value,
+  volumeText,
   onChange,
+  onVolumeTextChange,
   onCommit,
   showSaveButton,
 }: {
   value: string;
-  onChange: (value: string) => void;
+  volumeText?: string;
+  onChange: (name: string, volume: number | null) => void;
+  onVolumeTextChange?: (raw: string) => void;
   /** Called when the user commits a value (picks a chip, clears, presses Done, or taps 儲存系列). */
-  onCommit?: (value: string) => void;
+  onCommit?: (series: BookSeries | undefined) => void;
   /** Show an explicit 儲存系列 button when the draft differs from the saved value. */
   showSaveButton?: boolean;
 }) {
@@ -79,6 +151,10 @@ export function SeriesField({
     return matches.slice(0, 6);
   }, [seriesList, query, value]);
 
+  const currentVol = parseSeriesVolume(volumeText);
+  const buildSeries = (nextName: string, nextVolText: string | undefined) =>
+    normalizeSeries({ name: nextName, volume: parseSeriesVolume(nextVolText) });
+
   return (
     <View style={styles.section}>
       <ThemedText type="small" themeColor="textSecondary">
@@ -87,18 +163,31 @@ export function SeriesField({
       <View style={styles.inputRow}>
         <Field
           style={styles.grow}
-          placeholder="系列套書（選填，例如：屁屁偵探）"
+          placeholder="系列套書（選填，例如：神奇樹屋）"
           value={value}
-          onChangeText={onChange}
+          onChangeText={(text) => onChange(text, currentVol)}
           onClear={() => {
-            onChange('');
-            onCommit?.('');
+            onChange('', null);
+            onVolumeTextChange?.('');
+            onCommit?.(undefined);
           }}
-          onSubmitEditing={() => onCommit?.(value)}
+          onSubmitEditing={() => onCommit?.(buildSeries(value, volumeText))}
+          returnKeyType="done"
+        />
+        <Field
+          style={styles.volumeField}
+          placeholder="集數"
+          keyboardType="decimal-pad"
+          value={volumeText ?? ''}
+          onChangeText={(raw) => {
+            onVolumeTextChange?.(raw);
+            onChange(value, parseSeriesVolume(raw));
+          }}
+          onSubmitEditing={() => onCommit?.(buildSeries(value, volumeText))}
           returnKeyType="done"
         />
         {showSaveButton && onCommit ? (
-          <Button title="儲存系列" variant="primary" onPress={() => onCommit(value)} />
+          <Button title="儲存系列" variant="primary" onPress={() => onCommit(buildSeries(value, volumeText))} />
         ) : null}
       </View>
       {suggestions.length > 0 ? (
@@ -108,8 +197,8 @@ export function SeriesField({
               key={s}
               title={s}
               onPress={() => {
-                onChange(s);
-                onCommit?.(s);
+                onChange(s, currentVol);
+                onCommit?.(normalizeSeries({ name: s, volume: currentVol }));
               }}
             />
           ))}
@@ -117,6 +206,12 @@ export function SeriesField({
       ) : null}
     </View>
   );
+}
+
+/** Helper to turn a book's series volume into an editable string for SeriesField. */
+export function seriesVolumeText(series?: BookSeries | string): string {
+  const v = seriesVolume(series);
+  return v !== null ? String(v) : '';
 }
 
 /**
@@ -478,9 +573,10 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.one, flexWrap: 'wrap' },
-  inputRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
+  inputRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' },
+  volumeField: { width: 68 },
   rowEnd: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.two },
-  grow: { flex: 1, minWidth: 0 },
+  grow: { flex: 1, minWidth: 120 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.one },
   centered: { justifyContent: 'center' },

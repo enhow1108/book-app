@@ -384,7 +384,7 @@ test('topics start with 10 defaults, support adding/editing/renaming/deleting an
   );
   const bookId = result.current.library[0].id;
   expect(result.current.library[0]).toMatchObject({
-    series: '賴馬繪本',
+    series: { name: '賴馬繪本', volume: null },
     topics: ['情緒', '品格成長'],
   });
 
@@ -420,5 +420,42 @@ test('topics start with 10 defaults, support adding/editing/renaming/deleting an
   await flush();
   expect(mockDb.tables.topics.size).toBeGreaterThanOrEqual(2);
 });
+
+test('updateBooks batch-edits holdingStatus and language, and autoClassifyUnassignedLanguages only touches unassigned books', async () => {
+  const { result } = await openStore(
+    state({
+      ...twoKids,
+      books: [
+        book('b1', 'おふねにのって', { language: 'unassigned' }),
+        book('b2', 'Frog and Toad', { language: undefined }),
+        book('b3', '100層樓的家', { language: 'unassigned' }),
+        book('b4', '台語繪本', { language: 'nan', holdingStatus: 'library' }),
+        book('b5', '12345', { language: 'unassigned' }),
+      ],
+    }),
+  );
+
+  let plan!: ReturnType<typeof result.current.autoClassifyUnassignedLanguages>;
+  await act(() => {
+    plan = result.current.autoClassifyUnassignedLanguages();
+  });
+  expect(plan.unassignedTotal).toBe(4);
+  expect(plan.counts).toEqual({ zh: 1, en: 1, ja: 1 });
+  expect(plan.remaining).toBe(1);
+  expect(result.current.library.find((b) => b.id === 'b1')?.language).toBe('ja');
+  expect(result.current.library.find((b) => b.id === 'b2')?.language).toBe('en');
+  expect(result.current.library.find((b) => b.id === 'b3')?.language).toBe('zh');
+  // Already-assigned Taiwanese book is NEVER overwritten.
+  expect(result.current.library.find((b) => b.id === 'b4')?.language).toBe('nan');
+  // Purely numeric title remains unassigned.
+  expect(result.current.library.find((b) => b.id === 'b5')?.language).toBe('unassigned');
+
+  // Batch update holdingStatus and language in one atomic call.
+  await act(() => result.current.updateBooks(['b1', 'b4'], { holdingStatus: 'gone' }));
+  expect(result.current.library.find((b) => b.id === 'b1')?.holdingStatus).toBe('gone');
+  expect(result.current.library.find((b) => b.id === 'b4')?.holdingStatus).toBe('gone');
+  expect(result.current.library.find((b) => b.id === 'b2')?.holdingStatus).toBeUndefined();
+});
+
 
 

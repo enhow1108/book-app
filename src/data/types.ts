@@ -1,4 +1,13 @@
-export type BookLanguage = 'zh' | 'en' | 'ja';
+export type BookLanguage = 'zh' | 'en' | 'ja' | 'nan' | 'unassigned';
+
+/** Current physical holding status of a book; older books without it count as 'unknown'. */
+export type HoldingStatus = 'owned' | 'library' | 'gone' | 'unknown';
+
+/** Series / book set metadata; `volume` is optional and used for ascending order within a series. */
+export type BookSeries = {
+  name: string;
+  volume?: number | null;
+};
 
 /** Where a book is in the child's reading; books saved before statuses existed count as reading. */
 export type BookStatus = 'want' | 'reading' | 'done';
@@ -35,7 +44,12 @@ export type LibraryBook = {
   id: string;
   title: string;
   author: string;
-  language: BookLanguage;
+  /** Primary language used for 100%-sum monthly stats; missing values count as 'unassigned'. */
+  language?: BookLanguage;
+  /** Display-only flag for bilingual books; never double-counted in language stats. */
+  isBilingual?: boolean;
+  /** Current physical holding status; missing values count as 'unknown'. */
+  holdingStatus?: HoldingStatus;
   isbn?: string;
   /** Other barcodes typed in for this book, e.g. another edition's ISBN or a magazine code, so scanning them finds it. */
   codes?: string[];
@@ -48,8 +62,8 @@ export type LibraryBook = {
   level?: string;
   /** Topic tags for this book, stored strictly as short tag names (e.g. ['情緒', '數學']). */
   topics?: string[];
-  /** Series / book set name (e.g. '屁屁偵探', '神奇樹屋'); series belong here rather than in `topics`. */
-  series?: string;
+  /** Series / book set (`{ name, volume? }`); also accepts legacy plain strings transparently. */
+  series?: BookSeries | string;
   /** When Google Books was last asked for a cover and had none, so it isn't asked again every time. */
   coverCheckedAt?: string;
   addedAt: string;

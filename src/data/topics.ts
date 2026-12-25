@@ -1,4 +1,5 @@
-import type { TopicTag } from './types';
+import { byTitle } from './search';
+import type { BookSeries, TopicTag } from './types';
 
 /**
  * Built-in default topic tags (`topics` initial options).
@@ -52,8 +53,73 @@ export function mergeBookTopics(a?: readonly string[], b?: readonly string[]): s
   return normalizeBookTopics([...(a ?? []), ...(b ?? [])]);
 }
 
-/** Trims a book series name; returns undefined when blank. */
-export const normalizeSeries = (raw?: string) => raw?.trim() || undefined;
+/** Parses an optional volume string or number into a non-negative number or null. */
+export function parseSeriesVolume(raw?: number | string | null): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) && raw >= 0 ? raw : null;
+  const clean = raw.normalize('NFKC').trim();
+  if (!clean) return null;
+  const num = Number(clean);
+  return Number.isFinite(num) && num >= 0 ? num : null;
+}
+
+/**
+ * Normalizes a book's series value (supporting both the structured `{ name, volume }` object
+ * and legacy plain-string series values transparently).
+ */
+export function normalizeSeries(raw?: BookSeries | string | null): BookSeries | undefined {
+  if (!raw) return undefined;
+  if (typeof raw === 'string') {
+    const name = raw.trim();
+    return name ? { name, volume: null } : undefined;
+  }
+  const name = raw.name?.trim();
+  if (!name) return undefined;
+  return { name, volume: parseSeriesVolume(raw.volume) };
+}
+
+export const seriesName = (raw?: BookSeries | string | null): string | undefined => normalizeSeries(raw)?.name;
+
+export const seriesVolume = (raw?: BookSeries | string | null): number | null => normalizeSeries(raw)?.volume ?? null;
+
+export function formatSeries(raw?: BookSeries | string | null): string | undefined {
+  const s = normalizeSeries(raw);
+  if (!s) return undefined;
+  return s.volume !== null && s.volume !== undefined ? `${s.name} 第${s.volume}集` : s.name;
+}
+
+export function sameSeries(a?: BookSeries | string | null, b?: BookSeries | string | null): boolean {
+  const na = normalizeSeries(a);
+  const nb = normalizeSeries(b);
+  if (!na && !nb) return true;
+  if (!na || !nb) return false;
+  return na.name === nb.name && (na.volume ?? null) === (nb.volume ?? null);
+}
+
+/** Merges existing and incoming series, filling missing series name or volume without clobbering existing data. */
+export function mergeSeries(
+  existing?: BookSeries | string | null,
+  incoming?: BookSeries | string | null,
+): BookSeries | undefined {
+  const a = normalizeSeries(existing);
+  const b = normalizeSeries(incoming);
+  if (!a) return b;
+  if (!b) return a;
+  if (a.name === b.name && (a.volume === null || a.volume === undefined) && b.volume !== null && b.volume !== undefined) {
+    return { name: a.name, volume: b.volume };
+  }
+  return a;
+}
+
+/** Sorts books inside a series by volume ascending (books without a volume go last), then by title. */
+export function compareBySeriesVolume<B extends { title: string; series?: BookSeries | string }>(a: B, b: B): number {
+  const va = seriesVolume(a.series);
+  const vb = seriesVolume(b.series);
+  if (va !== null && vb !== null && va !== vb) return va - vb;
+  if (va !== null && vb === null) return -1;
+  if (va === null && vb !== null) return 1;
+  return byTitle(a, b);
+}
 
 /** Parses a multi-tag CSV cell such as "情緒、品格成長" or "數學/科普自然". */
 export function parseTopicCell(raw: string): string[] | undefined {
@@ -112,12 +178,12 @@ export function removeTopicFromBooks<B extends { topics?: string[] }>(books: B[]
 }
 
 /** Unique non-empty series names across a library, sorted by book count (most used first) then name. */
-export function allSeries(books: readonly { series?: string }[]): string[] {
+export function allSeries(books: readonly { series?: BookSeries | string }[]): string[] {
   const counts = new Map<string, number>();
   for (const b of books) {
-    const s = normalizeSeries(b.series);
-    if (!s) continue;
-    counts.set(s, (counts.get(s) ?? 0) + 1);
+    const name = seriesName(b.series);
+    if (!name) continue;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
   }
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-Hant'))

@@ -307,8 +307,8 @@ test('the bookshelf is one family shelf: a book added once is there for every ch
   await button(page, '加入全家書架').click();
   await button(page, '收起').click();
   await button(page, '清單').click();
-  await expect(shown(page, '還沒有人讀過').first()).toBeVisible();
-  await expect(shown(page, '還沒讀 1').first()).toBeVisible();
+  await expect(shown(page, /還沒有人讀過/).first()).toBeVisible();
+  await expect(shown(page, '篩選 ≡').first()).toBeVisible();
 
   // Either child can check it in straight away: typing part of the title finds it on the family shelf.
   await tab(page, '打卡');
@@ -320,8 +320,7 @@ test('the bookshelf is one family shelf: a book added once is there for every ch
   await button(page, '打卡').click();
   await expect(shown(page, '已幫小美記上「大家的書」自己看 1 次。').first()).toBeVisible();
   await tab(page, '書架');
-  await expect(shown(page, '小美 1 次').first()).toBeVisible();
-  await expect(shown(page, '讀過 1').first()).toBeVisible();
+  await expect(shown(page, /小美 1 次/).first()).toBeVisible();
 
   // From the book page, add a read for the other child on another day.
   await shown(page, '大家的書').first().click();
@@ -383,9 +382,8 @@ test('many books at once: unified 新增書籍 adds barcodes and titles to the s
 
   await button(page, '收起').click();
   await button(page, '清單').click();
-  await expect(shown(page, '全部 2').first()).toBeVisible();
   await expect(shown(page, '新來的書').first()).toBeVisible();
-  await expect(shown(page, '小美 1 次').first()).toBeVisible();
+  await expect(shown(page, /小美 1 次/).first()).toBeVisible();
 
   // Next time the same barcode is found; an unknown one can be matched to a shelf book by title.
   await button(page, '＋ 新增書籍').click();
@@ -418,7 +416,7 @@ test('bookshelf search: typing shows an x button that clears the query in one ta
   await button(page, '加入全家書架（6 本）').click();
   await button(page, '收起').click();
 
-  const search = page.getByPlaceholder('找書名或作者').first();
+  const search = page.getByPlaceholder('搜尋書名或作者').filter({ visible: true }).first();
   await expect(search).toBeVisible();
   await expect(page.getByLabel('清除搜尋').filter({ visible: true })).toHaveCount(0);
 
@@ -468,7 +466,7 @@ test('history page has one row with each child and 全家 directly', async ({ pa
   await expect(shown(page, '瀚瀚的書').first()).toBeVisible();
 });
 
-test('topics and series: 10 default topics with hints, multi-select short names, custom/edited tags, and shelf filters', async ({
+test('topics and series: 10 default topics with hints, multi-select short names, custom/edited tags, and filter sheet', async ({
   page,
 }) => {
   await addChild(page, '小明');
@@ -479,11 +477,12 @@ test('topics and series: 10 default topics with hints, multi-select short names,
   await button(page, '加入').click();
   await button(page, '補充資訊').click();
 
-  // All 10 default topic short names are available; series goes into its own field.
+  // All 10 default topic short names are available; series goes into its own field with optional volume.
   for (const name of ['情緒', '民主', '數學', '科普自然', '生活習慣', '幽默冒險', '品格成長', '歷史文化', '藝術美感', '語文認知']) {
     await expect(button(page, name)).toBeVisible();
   }
-  await page.getByPlaceholder('系列套書（選填，例如：屁屁偵探）').filter({ visible: true }).first().fill('賴馬繪本');
+  await page.getByPlaceholder('系列套書（選填，例如：神奇樹屋）').filter({ visible: true }).first().fill('賴馬繪本');
+  await page.getByPlaceholder('集數', { exact: true }).filter({ visible: true }).first().fill('2');
   await button(page, '參考說明').click();
   await expect(shown(page, '情緒覺察、自信、害怕、同理心、人際與友誼').first()).toBeVisible();
   // Select two tags while viewing reference hints; only short names are stored on the book.
@@ -496,28 +495,37 @@ test('topics and series: 10 default topics with hints, multi-select short names,
   await input.fill('屁屁偵探1');
   await button(page, '加入').click();
   await button(page, '補充資訊').click();
-  await page.getByPlaceholder('系列套書（選填，例如：屁屁偵探）').filter({ visible: true }).first().fill('屁屁偵探');
+  await page.getByPlaceholder('系列套書（選填，例如：神奇樹屋）').filter({ visible: true }).first().fill('屁屁偵探');
   await button(page, '幽默冒險').click();
   await button(page, '加入全家書架').click();
   await button(page, '收起').click();
 
-  // List view shows series and short topic badges (NOT hint descriptions).
+  // List view shows series with volume and short topic badges (NOT hint descriptions).
   await button(page, '清單').click();
-  await expect(shown(page, '系列：賴馬繪本').first()).toBeVisible();
+  await expect(shown(page, '系列：賴馬繪本 第2集').first()).toBeVisible();
   await expect(shown(page, '情緒').first()).toBeVisible();
   await expect(shown(page, '品格成長').first()).toBeVisible();
   await expect(shown(page, '情緒覺察、自信、害怕、同理心、人際與友誼')).toHaveCount(0);
 
-  // Filter bookshelf by topic and by series.
-  await button(page, '情緒 1').click();
+  // Filter bookshelf via the 篩選 ≡ bottom sheet by topic and by series.
+  await button(page, '篩選 ≡').click();
+  await expect(shown(page, '篩選書籍').first()).toBeVisible();
+  await shown(page, '情緒').last().click();
+  await expect(shown(page, '顯示結果（1 本）').first()).toBeVisible();
+  await button(page, '顯示結果（1 本）').click();
+  await expect(shown(page, '篩選 (1)').first()).toBeVisible();
+  await expect(shown(page, '情緒 ×').first()).toBeVisible();
   await expect(shown(page, '生氣王子').first()).toBeVisible();
   await expect(shown(page, '屁屁偵探1')).toHaveCount(0);
-  await button(page, '全部主題').click();
+  await button(page, '情緒 ×').click();
+  await expect(shown(page, '篩選 ≡').first()).toBeVisible();
 
-  await button(page, '系列：屁屁偵探 1').click();
+  await button(page, '篩選 ≡').click();
+  await button(page, '屁屁偵探（1）').click();
+  await button(page, '顯示結果（1 本）').click();
   await expect(shown(page, '屁屁偵探1').first()).toBeVisible();
   await expect(shown(page, '生氣王子')).toHaveCount(0);
-  await button(page, '全部系列').click();
+  await button(page, '系列：屁屁偵探 ×').click();
 
   // Open 主題標籤 manager to add a custom topic and edit an existing one.
   await button(page, '主題標籤').click();
@@ -534,27 +542,129 @@ test('topics and series: 10 default topics with hints, multi-select short names,
   await button(page, '儲存標籤').click();
   await expect(shown(page, '情緒覺察').first()).toBeVisible();
   await button(page, '關閉').click();
+  await expect(shown(page, '情緒覺察').first()).toBeVisible();
 
-  await expect(shown(page, '情緒覺察 1').first()).toBeVisible();
-  await expect(shown(page, '情緒 1')).toHaveCount(0);
-
-  // Open BookDetail to tag an existing book with the new custom topic and edit series directly.
+  // Open BookDetail to tag with the new custom topic, edit series, and tap topic badge to jump back filtered.
   await shown(page, '生氣王子').first().click();
-  await expect(shown(page, '系列與主題標籤').first()).toBeVisible();
+  await expect(shown(page, '書籍分類與狀態').first()).toBeVisible();
   await button(page, '睡前晚安').click();
   await expect(shown(page, '睡前晚安：舒緩、入睡故事').first()).toBeVisible();
-  await page.getByPlaceholder('系列套書（選填，例如：屁屁偵探）').filter({ visible: true }).first().fill('情緒繪本套書');
+  await page.getByPlaceholder('系列套書（選填，例如：神奇樹屋）').filter({ visible: true }).first().fill('情緒繪本套書');
   await button(page, '儲存系列').click();
-  await expect(shown(page, '系列：情緒繪本套書').first()).toBeVisible();
-  await button(page, '關閉').click();
+  await expect(shown(page, '系列：情緒繪本套書 第2集').first()).toBeVisible();
+  // Tapping the series badge inside BookDetail jumps straight back to the shelf filtered by that series.
+  await page.getByLabel('篩選系列「情緒繪本套書」').first().click();
+  await expect(shown(page, '系列：情緒繪本套書 ×').first()).toBeVisible();
+  await expect(shown(page, '生氣王子').first()).toBeVisible();
+  await expect(shown(page, '屁屁偵探1')).toHaveCount(0);
 
-  // Reload and verify custom tag, renamed tag, and updated series all persisted.
+  // Reload and verify custom tag, renamed tag, and updated series+volume all persisted.
   await page.reload();
   await tab(page, '書架');
   await button(page, '清單').click();
-  await expect(shown(page, '系列：情緒繪本套書').first()).toBeVisible();
-  await expect(shown(page, '睡前晚安 1').first()).toBeVisible();
-  await expect(shown(page, '情緒覺察 1').first()).toBeVisible();
+  await expect(shown(page, '系列：情緒繪本套書 第2集').first()).toBeVisible();
+  await expect(shown(page, '睡前晚安').first()).toBeVisible();
+  await expect(shown(page, '情緒覺察').first()).toBeVisible();
 });
+
+test('holding status, batch edit, library cover badge, monthly language stats, and auto-classifier', async ({ page }) => {
+  await addChild(page, '小明');
+  await tab(page, '書架');
+
+  // Add a library book (one tap to 圖書館借閱中) with English language and series volume 2.
+  await button(page, '＋ 新增書籍').click();
+  await button(page, '圖書館借閱中').click();
+  const input = page.getByPlaceholder('ISBN、條碼或書名').filter({ visible: true }).first();
+  await input.fill('Magic Tree House 2');
+  await button(page, '加入').click();
+  await button(page, '補充資訊').click();
+  await button(page, '英文').click();
+  await button(page, '雙語書').click();
+  await page.getByPlaceholder('系列套書（選填，例如：神奇樹屋）').filter({ visible: true }).first().fill('神奇樹屋');
+  await page.getByPlaceholder('集數', { exact: true }).filter({ visible: true }).first().fill('2');
+  await button(page, '加入全家書架').click();
+
+  // Add an owned book in the same series with volume 1 (default 在家（買的） + 中文).
+  await button(page, '在家（買的）').click();
+  await input.fill('神奇樹屋 1');
+  await button(page, '加入').click();
+  await button(page, '補充資訊').click();
+  await page.getByPlaceholder('系列套書（選填，例如：神奇樹屋）').filter({ visible: true }).first().fill('神奇樹屋');
+  await page.getByPlaceholder('集數', { exact: true }).filter({ visible: true }).first().fill('1');
+  await button(page, '加入全家書架').click();
+
+  // Add an unassigned-language Japanese book to test the one-time auto-classifier later.
+  await input.fill('おふねにのって');
+  await button(page, '加入').click();
+  await button(page, '補充資訊').click();
+  await button(page, '未分類').click();
+  await button(page, '加入全家書架').click();
+  await button(page, '收起').click();
+
+  // Cover displays the minimal library corner badge for the borrowed book.
+  await expect(page.getByLabel('圖書館借閱中').filter({ visible: true })).toHaveCount(1);
+
+  // Filter by series -> sorts volume 1 before volume 2.
+  await button(page, '清單').click();
+  await button(page, '篩選 ≡').click();
+  await button(page, '神奇樹屋（2）').click();
+  await button(page, '顯示結果（2 本）').click();
+  const titles = await page.getByText(/^(神奇樹屋 1|Magic Tree House 2)$/).filter({ visible: true }).allTextContents();
+  expect([...new Set(titles)]).toEqual(['神奇樹屋 1', 'Magic Tree House 2']);
+  await button(page, '系列：神奇樹屋 ×').click();
+
+  // Mark the library book as 已離家 via BookDetail -> excluded when 只看目前在手邊 is enabled.
+  await shown(page, 'Magic Tree House 2').first().click();
+  await button(page, '標記為已離家').click();
+  await button(page, '關閉').click();
+
+  await button(page, '篩選 ≡').click();
+  await shown(page, '只看目前在手邊').first().click();
+  await button(page, '顯示結果（2 本）').click();
+  await expect(shown(page, '目前在手邊 ×').first()).toBeVisible();
+  await expect(shown(page, 'Magic Tree House 2')).toHaveCount(0);
+  await button(page, '目前在手邊 ×').click();
+
+  // Batch edit in List view: select two books and mark them as 圖書館借閱中.
+  await button(page, '批量編輯').click();
+  await shown(page, '神奇樹屋 1').first().click();
+  await shown(page, 'おふねにのって').first().click();
+  await expect(shown(page, '已選 2 本').first()).toBeVisible();
+  await button(page, '圖書館借閱中').click();
+  await expect(shown(page, '已將 2 本書改為「圖書館借閱中」。').first()).toBeVisible();
+  await button(page, '完成批量').click();
+
+  // Check in reads across languages so monthly language stats can be verified.
+  await tab(page, '打卡');
+  await page.getByPlaceholder('ISBN、條碼或書名').filter({ visible: true }).first().fill('神奇樹屋 1');
+  await button(page, '加入').click();
+  await button(page, '＋').click(); // 2 reads of zh book
+  await page.getByPlaceholder('ISBN、條碼或書名').filter({ visible: true }).first().fill('Magic Tree House 2');
+  await button(page, '加入').click(); // 1 read of en book
+  await page.getByPlaceholder('ISBN、條碼或書名').filter({ visible: true }).first().fill('おふねにのって');
+  await button(page, '加入').click(); // 1 read of unassigned book
+  await button(page, '打卡（3 本）').click();
+  // Post-checkin gentle prompt appears because topics / language are incomplete.
+  await expect(shown(page, '順手補分類').first()).toBeVisible();
+
+  // Open 紀錄 tab -> Monthly Language Stats + one-time auto-classifier.
+  await tab(page, '紀錄');
+  await expect(shown(page, '每月語言比例').first()).toBeVisible();
+  // By reads: 4 reads total (zh=2 -> 50%, en=1 -> 25%, unassigned=1 -> 25%).
+  await expect(shown(page, '共 4 次').first()).toBeVisible();
+  await expect(shown(page, '50%').first()).toBeVisible();
+  await expect(shown(page, '25%')).toHaveCount(2);
+
+  // Switch metric to 依不重複書本數: 3 unique books (zh=1, en=1, unassigned=1).
+  await button(page, '依不重複書本數').click();
+  await expect(shown(page, '共 3 本').first()).toBeVisible();
+
+  // Run one-time auto-classifier -> converts おふねにのって from 未分類 to 日文 without overwriting others.
+  await button(page, '依書名自動初分語言').click();
+  await expect(shown(page, /已完成自動初分 1 本（日文 1 本）/).first()).toBeVisible();
+  await expect(shown(page, '日文').first()).toBeVisible();
+  await expect(shown(page, '未分類')).toHaveCount(0);
+});
+
 
 

@@ -6,23 +6,32 @@ import { AddBookForm } from '@/components/add-book-form';
 import { BookCover } from '@/components/book-cover';
 import { BookDetail } from '@/components/book-detail';
 import { Button, Field } from '@/components/form';
+import { ReadingCalendar } from '@/components/reading-calendar';
+import { ShelfFilterSheet } from '@/components/shelf-filter-sheet';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { ReadingCalendar } from '@/components/reading-calendar';
 import { TopicBadges, TopicManager } from '@/components/topic-picker';
 import { WoodShelf } from '@/components/wood-shelf';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-import { newestFirst, readCount, recentBooks } from '@/data/dates';
+import { readCount } from '@/data/dates';
 import { bookStats } from '@/data/history';
-import { byTitle, searchKey } from '@/data/search';
+import { HOLDING_STATUSES, holdingLabel } from '@/data/holding';
+import { bookLanguage, LANGUAGES, languageLabel } from '@/data/language';
+import { searchKey } from '@/data/search';
+import {
+  countActiveFilters,
+  EMPTY_SHELF_FILTER,
+  filterAndSortShelfBooks,
+  SHELF_SORTS,
+  type ShelfFilterState,
+  type ShelfSort,
+} from '@/data/shelf-filter';
 import { useStore } from '@/data/store';
-import { allSeries, normalizeSeries } from '@/data/topics';
+import type { BookLanguage, HoldingStatus } from '@/data/types';
+import { useTheme } from '@/hooks/use-theme';
 
 /** Books drawn at a time; imported libraries can hold thousands. */
 const PAGE = 60;
-
-// The shelf is the whole family's: one list for everyone, sorted and filtered by everyone's reading.
-type Filter = 'all' | 'read' | 'unread';
 
 type ShelfView = 'shelf' | 'list' | 'calendar';
 const VIEWS: { value: ShelfView; label: string }[] = [
@@ -31,26 +40,22 @@ const VIEWS: { value: ShelfView; label: string }[] = [
   { value: 'calendar', label: '月曆' },
 ];
 
-type Sort = 'all' | 'recent' | 'added' | 'most';
-const SORTS: { value: Sort; label: string }[] = [
-  { value: 'all', label: '全部' },
-  { value: 'recent', label: '最近讀的' },
-  { value: 'added', label: '最新加入' },
-  { value: 'most', label: '讀最多次' },
-];
-
 export default function BookshelfScreen() {
-  const { children, books, allLogs, library, topics, state } = useStore();
+  const theme = useTheme();
+  const { children, books, allLogs, library, topics, state, updateBooks } = useStore();
   const [adding, setAdding] = useState(false);
   const [managingTopics, setManagingTopics] = useState(false);
-  const [filter, setFilter] = useState<Filter>('all');
-  const [topicFilter, setTopicFilter] = useState<string>();
-  const [seriesFilter, setSeriesFilter] = useState<string>();
-  const [sort, setSort] = useState<Sort>('recent');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [filter, setFilter] = useState<ShelfFilterState>(EMPTY_SHELF_FILTER);
+  const [sort, setSort] = useState<ShelfSort>('recent');
   const [view, setView] = useState<ShelfView>('shelf');
   const [search, setSearch] = useState('');
   const [openBookId, setOpenBookId] = useState<string>();
   const [limit, setLimit] = useState(PAGE);
+  const [batchMode, setBatchMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [batchDone, setBatchDone] = useState<string>();
 
   const stats = useMemo(() => bookStats(allLogs), [allLogs]);
   // Children marked 讀完了 on a book without a dated read still count as having read it.
@@ -62,59 +67,14 @@ export default function BookshelfScreen() {
   const isRead = (id: string) => stats.has(id) || finished.has(id);
   const query = searchKey(search);
 
-  const topicCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const b of books) {
-      for (const t of b.topics ?? []) map.set(t, (map.get(t) ?? 0) + 1);
-    }
-    return map;
-  }, [books]);
-
-  const usedTopics = useMemo(() => {
-    const ordered = topics.map((t) => t.name).filter((name) => topicCounts.has(name));
-    const extras = [...topicCounts.keys()].filter((name) => !ordered.includes(name));
-    return [...ordered, ...extras];
-  }, [topics, topicCounts]);
-
-  const seriesCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const b of books) {
-      const s = normalizeSeries(b.series);
-      if (s) map.set(s, (map.get(s) ?? 0) + 1);
-    }
-    return map;
-  }, [books]);
-
-  const usedSeries = useMemo(() => allSeries(books), [books]);
-
-  // Sorting and counting thousands of books is kept out of renders that don't change them.
-  const sorted = useMemo(
-    () =>
-      sort === 'all'
-        ? [...books].sort(byTitle)
-        : sort === 'recent'
-        ? recentBooks(books, allLogs)
-        : sort === 'added'
-          ? [...books].sort((a, b) => newestFirst(a.addedAt, b.addedAt))
-          : [...books].sort((a, b) => (stats.get(b.id)?.times ?? 0) - (stats.get(a.id)?.times ?? 0)),
-    [sort, books, allLogs, stats],
-  );
-  // A search looks through every family book, whichever of 讀過 / 還沒讀 is picked.
+  const activeFilterCount = countActiveFilters(filter);
   const shown = useMemo(
-    () =>
-      sorted.filter((b) => {
-        if (topicFilter && !(b.topics ?? []).includes(topicFilter)) return false;
-        if (seriesFilter && normalizeSeries(b.series) !== seriesFilter) return false;
-        if (query) {
-          return searchKey(
-            `${b.title} ${b.author} ${b.isbn ?? ''} ${b.series ?? ''} ${(b.topics ?? []).join(' ')}`,
-          ).includes(query);
-        }
-        return filter === 'all' || (filter === 'read') === isRead(b.id);
-      }),
-    [sorted, filter, query, topicFilter, seriesFilter, stats, finished],
+    () => filterAndSortShelfBooks(books, filter, sort, search, isRead, allLogs, stats),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [books, filter, sort, search, allLogs, stats, finished],
   );
   const readBooks = useMemo(() => books.filter((b) => isRead(b.id)).length, [books, stats, finished]);
+
   // Who read each book, for the list view: 心譯 3 次 · 心瀚 1 次.
   const readers = useMemo(() => {
     const names = new Map(children.map((c) => [c.id, c.name]));
@@ -137,6 +97,89 @@ export default function BookshelfScreen() {
       '還沒有人讀過'
     );
   };
+
+  function switchView(next: ShelfView) {
+    setView(next);
+    if (next !== 'list') {
+      setBatchMode(false);
+      setSelectedIds(new Set());
+      setBatchDone(undefined);
+    }
+  }
+
+  function toggleBatchBook(id: string) {
+    setBatchDone(undefined);
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function applyBatchHolding(status: HoldingStatus) {
+    const ids = [...selectedIds];
+    if (!ids.length) return;
+    updateBooks(ids, { holdingStatus: status });
+    setBatchDone(`已將 ${ids.length} 本書改為「${holdingLabel(status)}」。`);
+    setSelectedIds(new Set());
+  }
+
+  function applyBatchLanguage(lang: BookLanguage) {
+    const ids = [...selectedIds];
+    if (!ids.length) return;
+    updateBooks(ids, { language: lang });
+    setBatchDone(`已將 ${ids.length} 本書的主語言改為「${languageLabel(lang)}」。`);
+    setSelectedIds(new Set());
+  }
+
+  // Removable chips for currently active filters (takes zero space when none are active).
+  const activeChips: { key: string; label: string; onRemove: () => void }[] = [];
+  if (filter.onHandOnly) {
+    activeChips.push({
+      key: 'onHand',
+      label: '目前在手邊 ×',
+      onRemove: () => setFilter((f) => ({ ...f, onHandOnly: false })),
+    });
+  }
+  if (filter.holdingStatus !== 'all') {
+    activeChips.push({
+      key: `holding:${filter.holdingStatus}`,
+      label: `${holdingLabel(filter.holdingStatus)} ×`,
+      onRemove: () => setFilter((f) => ({ ...f, holdingStatus: 'all' })),
+    });
+  }
+  if (filter.readStatus !== 'all') {
+    activeChips.push({
+      key: `read:${filter.readStatus}`,
+      label: `${filter.readStatus === 'read' ? '讀過' : '還沒讀'} ×`,
+      onRemove: () => setFilter((f) => ({ ...f, readStatus: 'all' })),
+    });
+  }
+  for (const lang of filter.languages) {
+    activeChips.push({
+      key: `lang:${lang}`,
+      label: `${languageLabel(lang)} ×`,
+      onRemove: () => setFilter((f) => ({ ...f, languages: f.languages.filter((x) => x !== lang) })),
+    });
+  }
+  for (const topic of filter.topics) {
+    activeChips.push({
+      key: `topic:${topic}`,
+      label: `${topic} ×`,
+      onRemove: () => setFilter((f) => ({ ...f, topics: f.topics.filter((x) => x !== topic) })),
+    });
+  }
+  if (filter.series) {
+    activeChips.push({
+      key: `series:${filter.series}`,
+      label: `系列：${filter.series} ×`,
+      onRemove: () => setFilter((f) => ({ ...f, series: undefined })),
+    });
+  }
+
+  const visibleBooks = shown.slice(0, limit);
+  const allVisibleSelected = visibleBooks.length > 0 && visibleBooks.every((b) => selectedIds.has(b.id));
 
   return (
     <ThemedView style={styles.container}>
@@ -166,105 +209,203 @@ export default function BookshelfScreen() {
             </ThemedText>
           ) : (
             <>
-              <View style={styles.chips}>
-                {VIEWS.map((v) => (
-                  <Button key={v.value} title={v.label} selected={view === v.value} onPress={() => setView(v.value)} />
-                ))}
+              <View style={styles.viewBar}>
+                <View style={styles.chips}>
+                  {VIEWS.map((v) => (
+                    <Button key={v.value} title={v.label} selected={view === v.value} onPress={() => switchView(v.value)} />
+                  ))}
+                </View>
+                {view === 'list' && shown.length > 0 ? (
+                  <Button
+                    title={batchMode ? '完成批量' : '批量編輯'}
+                    selected={batchMode}
+                    onPress={() => {
+                      setBatchMode((v) => !v);
+                      setSelectedIds(new Set());
+                      setBatchDone(undefined);
+                    }}
+                  />
+                ) : null}
               </View>
+
               {view === 'calendar' ? (
                 <ReadingCalendar logs={allLogs} library={library} onOpenBook={setOpenBookId} />
               ) : (
                 <>
-                  <View style={styles.chips}>
-                    <Button
-                      title={`全部 ${books.length}`}
-                      selected={filter === 'all'}
-                      onPress={() => setFilter('all')}
-                    />
-                    <Button
-                      title={`讀過 ${readBooks}`}
-                      selected={filter === 'read'}
-                      onPress={() => setFilter('read')}
-                    />
-                    <Button
-                      title={`還沒讀 ${books.length - readBooks}`}
-                      selected={filter === 'unread'}
-                      onPress={() => setFilter('unread')}
-                    />
-                  </View>
-                  <View style={styles.toolbar}>
-                    <View style={styles.chips}>
-                      {SORTS.map((s) => (
-                        <Button
-                          key={s.value}
-                          title={s.label}
-                          selected={sort === s.value}
-                          onPress={() => setSort(s.value)}
-                        />
-                      ))}
-                    </View>
-                  </View>
-                  {usedTopics.length > 0 || topicFilter ? (
-                    <View style={styles.chips}>
-                      <Button title="全部主題" selected={!topicFilter} onPress={() => setTopicFilter(undefined)} />
-                      {usedTopics.map((name) => (
-                        <Button
-                          key={name}
-                          title={`${name} ${topicCounts.get(name) ?? 0}`}
-                          selected={topicFilter === name}
-                          onPress={() => setTopicFilter(topicFilter === name ? undefined : name)}
-                        />
-                      ))}
-                    </View>
-                  ) : null}
-                  {usedSeries.length > 0 || seriesFilter ? (
-                    <View style={styles.chips}>
-                      <Button title="全部系列" selected={!seriesFilter} onPress={() => setSeriesFilter(undefined)} />
-                      {usedSeries.map((name) => (
-                        <Button
-                          key={name}
-                          title={`系列：${name} ${seriesCounts.get(name) ?? 0}`}
-                          selected={seriesFilter === name}
-                          onPress={() => setSeriesFilter(seriesFilter === name ? undefined : name)}
-                        />
-                      ))}
-                    </View>
-                  ) : null}
-                  {books.length > 5 ? (
+                  {/* Streamlined single-row search + filter + sort bar */}
+                  <View style={styles.toolbarRow}>
                     <Field
-                      placeholder="找書名或作者、系列"
+                      style={styles.searchField}
+                      placeholder="搜尋書名或作者"
                       value={search}
                       onChangeText={setSearch}
                       onClear={() => setSearch('')}
                     />
+                    <Button
+                      title={activeFilterCount > 0 ? `篩選 (${activeFilterCount})` : '篩選 ≡'}
+                      selected={activeFilterCount > 0}
+                      onPress={() => {
+                        setSortOpen(false);
+                        setFilterOpen(true);
+                      }}
+                    />
+                    <Button
+                      title="排序 ⇅"
+                      selected={sortOpen}
+                      onPress={() => setSortOpen((v) => !v)}
+                    />
+                  </View>
+
+                  {/* Sort dropdown menu */}
+                  {sortOpen ? (
+                    <ThemedView
+                      type="backgroundControl"
+                      style={[styles.sortMenu, { borderColor: theme.border }]}>
+                      {filter.series ? (
+                        <ThemedText type="small" themeColor="textSecondary">
+                          已選系列「{filter.series}」，目前依集數由小到大排序。
+                        </ThemedText>
+                      ) : null}
+                      <View style={styles.chips}>
+                        {SHELF_SORTS.map((s) => (
+                          <Button
+                            key={s.value}
+                            title={sort === s.value ? `✓ ${s.label}` : s.label}
+                            selected={sort === s.value}
+                            onPress={() => {
+                              setSort(s.value);
+                              setSortOpen(false);
+                            }}
+                          />
+                        ))}
+                      </View>
+                    </ThemedView>
                   ) : null}
 
-                  {query ? (
+                  {/* Active filter chips (single horizontal row, zero height when empty) */}
+                  {activeChips.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.activeFilterRow}>
+                      {activeChips.map((chip) => (
+                        <Button key={chip.key} title={chip.label} selected onPress={chip.onRemove} />
+                      ))}
+                    </ScrollView>
+                  ) : null}
+
+                  {query || activeFilterCount > 0 ? (
                     <ThemedText type="small" themeColor="textSecondary">
                       在全部 {books.length} 本書裡找到 {shown.length} 本
                     </ThemedText>
                   ) : null}
+
+                  {/* Batch selection bar (List view only) */}
+                  {view === 'list' && batchMode ? (
+                    <ThemedView
+                      type="backgroundElement"
+                      style={[styles.batchCard, { borderColor: theme.border }]}>
+                      <View style={styles.viewBar}>
+                        <ThemedText type="smallBold">已選 {selectedIds.size} 本</ThemedText>
+                        <View style={styles.chips}>
+                          <Button
+                            title={allVisibleSelected ? '取消全選' : `全選目前顯示 (${visibleBooks.length})`}
+                            onPress={() => {
+                              setBatchDone(undefined);
+                              if (allVisibleSelected) setSelectedIds(new Set());
+                              else setSelectedIds(new Set(visibleBooks.map((b) => b.id)));
+                            }}
+                          />
+                        </View>
+                      </View>
+                      {batchDone ? (
+                        <ThemedText type="small" themeColor="textSelected">
+                          {batchDone}
+                        </ThemedText>
+                      ) : null}
+                      <ThemedText type="small" themeColor="textSecondary">
+                        批次改目前狀態：
+                      </ThemedText>
+                      <View style={styles.chips}>
+                        {HOLDING_STATUSES.map((h) => (
+                          <Button
+                            key={h.value}
+                            title={h.label}
+                            disabled={selectedIds.size === 0}
+                            onPress={() => applyBatchHolding(h.value)}
+                          />
+                        ))}
+                      </View>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        批次改主語言：
+                      </ThemedText>
+                      <View style={styles.chips}>
+                        {LANGUAGES.map((l) => (
+                          <Button
+                            key={l.value}
+                            title={l.label}
+                            disabled={selectedIds.size === 0}
+                            onPress={() => applyBatchLanguage(l.value)}
+                          />
+                        ))}
+                      </View>
+                    </ThemedView>
+                  ) : null}
+
                   {shown.length === 0 ? (
-                    <ThemedText themeColor="textSecondary">這裡還沒有書。</ThemedText>
+                    <ThemedText themeColor="textSecondary">這裡還沒有符合條件的書。</ThemedText>
                   ) : view === 'shelf' ? (
-                    <WoodShelf books={shown.slice(0, limit)} onPress={(b) => setOpenBookId(b.id)} />
+                    <WoodShelf books={visibleBooks} onPress={(b) => setOpenBookId(b.id)} />
                   ) : (
-                    shown.slice(0, limit).map((book) => (
-                      <Pressable key={book.id} onPress={() => setOpenBookId(book.id)}>
-                        <ThemedView type="backgroundElement" style={styles.bookRow}>
-                          <BookCover book={book} />
-                          <View style={[styles.grow, styles.bookMeta]}>
-                            <ThemedText type="smallBold" numberOfLines={2}>
-                              {book.title}
-                            </ThemedText>
-                            <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                              {[book.author, readersOf(book.id)].filter(Boolean).join(' · ')}
-                            </ThemedText>
-                            <TopicBadges series={book.series} topics={book.topics} />
-                          </View>
-                        </ThemedView>
-                      </Pressable>
-                    ))
+                    visibleBooks.map((book) => {
+                      const checked = selectedIds.has(book.id);
+                      const lang = bookLanguage(book);
+                      return (
+                        <Pressable
+                          key={book.id}
+                          onPress={() => (batchMode ? toggleBatchBook(book.id) : setOpenBookId(book.id))}
+                          accessibilityRole={batchMode ? 'checkbox' : 'button'}
+                          accessibilityState={batchMode ? { checked } : undefined}>
+                          <ThemedView
+                            type={batchMode && checked ? 'backgroundSelected' : 'backgroundElement'}
+                            style={[
+                              styles.bookRow,
+                              batchMode && {
+                                borderWidth: 1,
+                                borderColor: checked ? theme.borderSelected : theme.border,
+                              },
+                            ]}>
+                            {batchMode ? (
+                              <ThemedView
+                                type={checked ? 'primary' : 'backgroundControl'}
+                                style={[
+                                  styles.checkbox,
+                                  { borderColor: checked ? theme.primaryBorder : theme.border },
+                                ]}>
+                                <ThemedText type="smallBold" themeColor={checked ? 'primaryText' : 'textSecondary'}>
+                                  {checked ? '✓' : ''}
+                                </ThemedText>
+                              </ThemedView>
+                            ) : null}
+                            <BookCover book={book} />
+                            <View style={[styles.grow, styles.bookMeta]}>
+                              <ThemedText type="smallBold" numberOfLines={2}>
+                                {book.title}
+                              </ThemedText>
+                              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                                {[book.author, languageLabel(lang), readersOf(book.id)].filter(Boolean).join(' · ')}
+                              </ThemedText>
+                              <TopicBadges
+                                holdingStatus={book.holdingStatus}
+                                isBilingual={book.isBilingual}
+                                series={book.series}
+                                topics={book.topics}
+                              />
+                            </View>
+                          </ThemedView>
+                        </Pressable>
+                      );
+                    })
                   )}
                   {shown.length > limit ? (
                     <Button
@@ -278,7 +419,32 @@ export default function BookshelfScreen() {
           )}
         </ScrollView>
       </SafeAreaView>
-      {openBookId ? <BookDetail bookId={openBookId} onClose={() => setOpenBookId(undefined)} /> : null}
+
+      <ShelfFilterSheet
+        visible={filterOpen}
+        filter={filter}
+        onChange={setFilter}
+        onClose={() => setFilterOpen(false)}
+        books={books}
+        topics={topics}
+        resultCount={shown.length}
+      />
+
+      {openBookId ? (
+        <BookDetail
+          bookId={openBookId}
+          onClose={() => setOpenBookId(undefined)}
+          onFilterSeries={(name) => {
+            setFilter({ ...EMPTY_SHELF_FILTER, series: name });
+            if (view === 'calendar') setView('shelf');
+          }}
+          onFilterTopic={(name) => {
+            setFilter({ ...EMPTY_SHELF_FILTER, topics: [name] });
+            if (view === 'calendar') setView('shelf');
+          }}
+        />
+      ) : null}
+
       {managingTopics ? (
         <Modal animationType="slide" onRequestClose={() => setManagingTopics(false)}>
           <ThemedView style={styles.container}>
@@ -289,17 +455,26 @@ export default function BookshelfScreen() {
                   <Button title="關閉" onPress={() => setManagingTopics(false)} />
                 </View>
                 <TopicManager
-                  selectedTopic={topicFilter}
+                  selectedTopic={filter.topics.length === 1 ? filter.topics[0] : undefined}
                   onPickTopic={(name) => {
-                    setTopicFilter((curr) => (curr === name ? undefined : name));
+                    setFilter((f) => ({
+                      ...f,
+                      topics: f.topics.includes(name) ? f.topics.filter((x) => x !== name) : [name],
+                    }));
                     if (view === 'calendar') setView('shelf');
                     setManagingTopics(false);
                   }}
                   onRenamed={(oldName, newName) => {
-                    if (topicFilter === oldName) setTopicFilter(newName);
+                    setFilter((f) => ({
+                      ...f,
+                      topics: f.topics.map((t) => (t === oldName ? newName : t)),
+                    }));
                   }}
                   onRemoved={(name) => {
-                    if (topicFilter === name) setTopicFilter(undefined);
+                    setFilter((f) => ({
+                      ...f,
+                      topics: f.topics.filter((t) => t !== name),
+                    }));
                   }}
                 />
               </ScrollView>
@@ -330,12 +505,55 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
     paddingBottom: BottomTabInset + Spacing.four,
   },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: Spacing.two, flexWrap: 'wrap' },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: Spacing.two,
+    flexWrap: 'wrap',
+  },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   stats: { flexDirection: 'row', gap: Spacing.two },
   stat: { flex: 1, alignItems: 'center', padding: Spacing.two, borderRadius: 8 },
+  viewBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: Spacing.two,
+    flexWrap: 'wrap',
+  },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: Spacing.two },
+  toolbarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  searchField: { flex: 1, minWidth: 120 },
+  sortMenu: {
+    padding: Spacing.two,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: Spacing.two,
+  },
+  activeFilterRow: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+    paddingVertical: 1,
+  },
+  batchCard: {
+    padding: Spacing.three,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: Spacing.two,
+  },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   grow: { flex: 1, minWidth: 0 },
   bookMeta: { gap: Spacing.one },
   bookRow: {

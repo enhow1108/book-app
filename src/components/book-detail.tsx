@@ -9,14 +9,15 @@ import { LogEditor } from '@/components/log-editor';
 import { Button, Field } from '@/components/form';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { SeriesField, TopicBadges, TopicPicker } from '@/components/topic-picker';
+import { SeriesField, seriesVolumeText, TopicBadges, TopicPicker } from '@/components/topic-picker';
 import { Spacing } from '@/constants/theme';
 import { pickCoverPhoto } from '@/data/cover-photo';
 import { newestFirst, readCount, toDayKey } from '@/data/dates';
-import { LANGUAGES, languageLabel } from '@/data/language';
+import { bookHoldingStatus, HOLDING_STATUSES } from '@/data/holding';
+import { bookLanguage, LANGUAGES, languageLabel } from '@/data/language';
 import { ALL_READING_MODES, modeLabel, READING_MODES, STATUSES } from '@/data/status';
 import { useStore } from '@/data/store';
-import { normalizeSeries } from '@/data/topics';
+import { normalizeSeries, parseSeriesVolume, sameSeries, seriesName } from '@/data/topics';
 import type { BookLanguage, ReadingMode } from '@/data/types';
 
 const HISTORY_ROWS = 10;
@@ -29,8 +30,20 @@ function shortDate(day: string, full = false) {
   return full ? `${d.getFullYear()}/${md}（${WEEKDAYS[d.getDay()]}）` : md;
 }
 
-/** Full-screen page for one book: its cover, reading status, read counts and removal. */
-export function BookDetail({ bookId, onClose }: { bookId: string; onClose: () => void }) {
+/** Full-screen page for one book: its cover, classification, reading status, read counts and removal. */
+export function BookDetail({
+  bookId,
+  onClose,
+  onFilterSeries,
+  onFilterTopic,
+}: {
+  bookId: string;
+  onClose: () => void;
+  /** Jumps back to the bookshelf filtered to this series name. */
+  onFilterSeries?: (name: string) => void;
+  /** Jumps back to the bookshelf filtered to this topic tag. */
+  onFilterTopic?: (name: string) => void;
+}) {
   const { activeChild, children, books, logs, allLogs, state, updateBook, removeBook, changeReadsToday, setActiveChild } =
     useStore();
   const [mode, setMode] = useState<ReadingMode>('self');
@@ -41,12 +54,19 @@ export function BookDetail({ bookId, onClose }: { bookId: string; onClose: () =>
   // The day the +1 / − buttons add to or take from; today unless another day is picked.
   const [day, setDay] = useState(() => toDayKey(new Date()));
   const book = books.find((b) => b.id === bookId);
-  const [seriesDraft, setSeriesDraft] = useState(book?.series ?? '');
+  const [seriesDraftName, setSeriesDraftName] = useState(seriesName(book?.series) ?? '');
+  const [seriesDraftVol, setSeriesDraftVol] = useState(seriesVolumeText(book?.series));
   useEffect(() => {
-    setSeriesDraft(book?.series ?? '');
+    setSeriesDraftName(seriesName(book?.series) ?? '');
+    setSeriesDraftVol(seriesVolumeText(book?.series));
   }, [book?.id, book?.series]);
 
   if (!book) return null;
+
+  const currentHolding = bookHoldingStatus(book);
+  const currentLang = bookLanguage(book);
+  const draftSeriesObj = normalizeSeries({ name: seriesDraftName, volume: parseSeriesVolume(seriesDraftVol) });
+  const seriesDirty = !sameSeries(draftSeriesObj, book.series);
 
   const bookLogs = logs.filter((l) => l.bookId === book.id);
   const dayLogs = bookLogs.filter((l) => l.date === day);
@@ -143,12 +163,34 @@ export function BookDetail({ bookId, onClose }: { bookId: string; onClose: () =>
                     {book.title}
                   </ThemedText>
                   <ThemedText type="small" themeColor="textSecondary">
-                    {[book.author, languageLabel(book.language)].filter(Boolean).join(' · ')}
+                    {[book.author, languageLabel(currentLang)].filter(Boolean).join(' · ')}
                   </ThemedText>
-                  <TopicBadges series={book.series} topics={book.topics} centered />
+                  <TopicBadges
+                    holdingStatus={currentHolding}
+                    isBilingual={book.isBilingual}
+                    series={book.series}
+                    topics={book.topics}
+                    centered
+                    onPressSeries={
+                      onFilterSeries
+                        ? (name) => {
+                            onFilterSeries(name);
+                            onClose();
+                          }
+                        : undefined
+                    }
+                    onPressTopic={
+                      onFilterTopic
+                        ? (name) => {
+                            onFilterTopic(name);
+                            onClose();
+                          }
+                        : undefined
+                    }
+                  />
                   <Button
                     title="改書名"
-                    onPress={() => setEditing({ title: book.title, author: book.author, language: book.language })}
+                    onPress={() => setEditing({ title: book.title, author: book.author, language: currentLang })}
                   />
                 </>
               )}
@@ -177,15 +219,63 @@ export function BookDetail({ bookId, onClose }: { bookId: string; onClose: () =>
             </View>
 
             <ThemedView type="backgroundElement" style={[styles.card, styles.history]}>
-              <ThemedText type="smallBold">系列與主題標籤</ThemedText>
+              <ThemedText type="smallBold">書籍分類與狀態</ThemedText>
+
+              <View style={styles.section}>
+                <ThemedText type="small" themeColor="textSecondary">
+                  目前狀態
+                </ThemedText>
+                <View style={styles.leftRow}>
+                  {HOLDING_STATUSES.map((h) => (
+                    <Button
+                      key={h.value}
+                      title={h.label}
+                      selected={currentHolding === h.value}
+                      onPress={() => updateBook(book.id, { holdingStatus: h.value })}
+                    />
+                  ))}
+                </View>
+                {currentHolding === 'library' || currentHolding === 'owned' ? (
+                  <View style={styles.leftRow}>
+                    <Button
+                      title="標記為已離家"
+                      onPress={() => updateBook(book.id, { holdingStatus: 'gone' })}
+                    />
+                  </View>
+                ) : null}
+              </View>
+
+              <View style={styles.section}>
+                <ThemedText type="small" themeColor="textSecondary">
+                  主語言（用於每月語言比例統計）
+                </ThemedText>
+                <View style={styles.leftRow}>
+                  {LANGUAGES.map((l) => (
+                    <Button
+                      key={l.value}
+                      title={l.label}
+                      selected={currentLang === l.value}
+                      onPress={() => updateBook(book.id, { language: l.value })}
+                    />
+                  ))}
+                  <Button
+                    title={book.isBilingual ? '✓ 雙語書' : '雙語書'}
+                    selected={Boolean(book.isBilingual)}
+                    onPress={() => updateBook(book.id, { isBilingual: !book.isBilingual })}
+                  />
+                </View>
+              </View>
+
               <SeriesField
-                value={seriesDraft}
-                onChange={setSeriesDraft}
-                showSaveButton={normalizeSeries(seriesDraft) !== normalizeSeries(book.series)}
-                onCommit={(next) => {
-                  const clean = normalizeSeries(next);
-                  setSeriesDraft(clean ?? '');
-                  updateBook(book.id, { series: clean });
+                value={seriesDraftName}
+                volumeText={seriesDraftVol}
+                onChange={(name) => setSeriesDraftName(name)}
+                onVolumeTextChange={setSeriesDraftVol}
+                showSaveButton={seriesDirty}
+                onCommit={(nextSeries) => {
+                  setSeriesDraftName(nextSeries?.name ?? '');
+                  setSeriesDraftVol(seriesVolumeText(nextSeries));
+                  updateBook(book.id, { series: nextSeries });
                 }}
               />
               <TopicPicker
@@ -291,6 +381,8 @@ const styles = StyleSheet.create({
   title: { textAlign: 'center' },
   edit: { alignSelf: 'stretch', gap: Spacing.two },
   row: { flexDirection: 'row', gap: Spacing.two, justifyContent: 'center', flexWrap: 'wrap' },
+  leftRow: { flexDirection: 'row', gap: Spacing.two, flexWrap: 'wrap' },
+  section: { gap: Spacing.one },
   card: { padding: Spacing.three, borderRadius: 8, gap: Spacing.two, alignItems: 'center' },
   history: { alignItems: 'stretch' },
   historyRow: { flexDirection: 'row', gap: Spacing.two },

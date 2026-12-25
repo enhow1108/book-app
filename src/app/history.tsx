@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Field } from '@/components/form';
 import { BackupPanel } from '@/components/backup-panel';
 import { ImportPanel } from '@/components/import-panel';
+import { LanguageAutoClassifier, MonthlyLanguageStats } from '@/components/monthly-language-stats';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
@@ -95,6 +96,8 @@ export default function HistoryScreen() {
                 從 {first} 開始記錄
               </ThemedText>
 
+              <MonthlyLanguageStats logs={scopeLogs} library={library} />
+
               <View style={styles.chips}>
                 <Button title="時間軸" selected={view === 'timeline'} onPress={pick(() => setView('timeline'))} />
                 <Button title="每本書" selected={view === 'books'} onPress={pick(() => setView('books'))} />
@@ -158,6 +161,7 @@ export default function HistoryScreen() {
             </ThemedText>
           )}
 
+          {library.length > 0 ? <LanguageAutoClassifier /> : null}
           <ImportPanel />
           <BackupPanel />
         </ScrollView>

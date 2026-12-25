@@ -1,9 +1,8 @@
 import { isBookBarcode, isIsbn13, isJapaneseProductCode } from './barcode';
-import { guessLanguage } from './language';
 import { bookCodes, findSameBook, isbnKey, newId, titleKey, withCode } from './library';
 import type { NewBook } from './store';
-import { mergeBookTopics, normalizeBookTopics, normalizeSeries } from './topics';
-import type { LibraryBook } from './types';
+import { mergeBookTopics, mergeSeries, normalizeBookTopics, normalizeSeries } from './topics';
+import type { HoldingStatus, LibraryBook } from './types';
 
 export const MAX_CHECKIN_TIMES = 20;
 
@@ -21,7 +20,7 @@ export type CheckinItem = {
   status: 'looking' | 'known' | 'found' | 'missing' | 'manual';
   /** When status is 'missing', distinguishes a non-ISBN barcode (e.g. Japanese magazine code) from an ISBN. */
   missingKind?: 'isbn' | 'other';
-  /** Whether the inline detail editor (title, author, cover, language) is expanded. */
+  /** Whether the inline detail editor (title, author, cover, language, series, topics) is expanded. */
   editing?: boolean;
   book: NewBook;
   times: number;
@@ -48,6 +47,7 @@ export function addCodeItem(
   items: CheckinItem[],
   raw: string,
   library: LibraryBook[],
+  defaultHolding: HoldingStatus = 'owned',
 ): { items: CheckinItem[]; addedCode?: string } {
   const code = isbnKey(raw);
   if (!code) return { items };
@@ -90,7 +90,13 @@ export function addCodeItem(
         id: `code:${code}`,
         code,
         status: 'looking',
-        book: { title: '', author: '', language: isJapaneseProductCode(code) ? 'ja' : 'zh', isbn: code },
+        book: {
+          title: '',
+          author: '',
+          language: isJapaneseProductCode(code) ? 'ja' : 'zh',
+          holdingStatus: defaultHolding,
+          isbn: code,
+        },
         times: 1,
       },
       ...items,
@@ -119,9 +125,14 @@ export function addLibraryItem(items: CheckinItem[], book: LibraryBook): Checkin
 
 /**
  * Adds a book by typed title: matches an existing family book when the title matches,
- * otherwise adds it as a new manual book. Bumps `times` if already in the list.
+ * otherwise adds it as a new manual book (defaulting to `holdingStatus: 'owned'` and `language: 'zh'`).
  */
-export function addTitleItem(items: CheckinItem[], rawTitle: string, library: LibraryBook[]): CheckinItem[] {
+export function addTitleItem(
+  items: CheckinItem[],
+  rawTitle: string,
+  library: LibraryBook[],
+  defaultHolding: HoldingStatus = 'owned',
+): CheckinItem[] {
   const title = rawTitle.trim();
   if (!title) return items;
   const own = findSameBook(library, { title });
@@ -138,7 +149,7 @@ export function addTitleItem(items: CheckinItem[], rawTitle: string, library: Li
     {
       id: `manual:${newId()}`,
       status: 'manual',
-      book: { title, author: '', language: guessLanguage(title) },
+      book: { title, author: '', language: 'zh', holdingStatus: defaultHolding },
       times: 1,
     },
     ...items,
@@ -209,7 +220,10 @@ export function readyCheckinItems(items: CheckinItem[]): { book: NewBook; times:
       }
       if (!target.book.coverUrl && item.book.coverUrl) target.book.coverUrl = item.book.coverUrl;
       if (!target.book.author && item.book.author.trim()) target.book.author = item.book.author.trim();
-      if (!target.book.series && normalizeSeries(item.book.series)) target.book.series = normalizeSeries(item.book.series);
+      if (!target.book.holdingStatus && item.book.holdingStatus) target.book.holdingStatus = item.book.holdingStatus;
+      if (!target.book.isBilingual && item.book.isBilingual) target.book.isBilingual = true;
+      const mergedSeries = mergeSeries(target.book.series, item.book.series);
+      if (mergedSeries) target.book.series = mergedSeries;
       const mergedTopics = mergeBookTopics(target.book.topics, item.book.topics);
       if (mergedTopics) target.book.topics = mergedTopics;
       byKey.set(tKey, existing);

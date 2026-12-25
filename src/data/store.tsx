@@ -20,9 +20,12 @@ import {
   type LegacyState,
   type State,
 } from './library';
+import { bookHoldingStatus } from './holding';
+import { bookLanguage, planAutoClassifyLanguages, type AutoClassifyPlan } from './language';
 import {
   isBuiltinTopicId,
   mergeBookTopics,
+  mergeSeries,
   nextTopicOrder,
   normalizeBookTopics,
   normalizeSeries,
@@ -31,6 +34,7 @@ import {
   removeTopicFromBooks,
   renameTopicInBooks,
   resolveTopics,
+  sameSeries,
   topicKey,
 } from './topics';
 import type { Book, BookStatus, Child, ImportRecord, LibraryBook, ReadingLog, ReadingMode, TopicTag } from './types';
@@ -62,6 +66,10 @@ type Store = {
   setActiveChild: (id: string) => void;
   addBook: (book: Omit<Book, 'id' | 'addedAt' | 'childId'>) => void;
   updateBook: (id: string, patch: Partial<Omit<Book, 'id' | 'childId'>>) => void;
+  /** Batch-updates holdingStatus, language, or isBilingual across many books in one atomic write. */
+  updateBooks: (ids: string[], patch: Partial<Pick<LibraryBook, 'holdingStatus' | 'language' | 'isBilingual'>>) => void;
+  /** One-time title-based auto-classification for books whose language is currently 'unassigned'. */
+  autoClassifyUnassignedLanguages: () => AutoClassifyPlan;
   /** Takes the book off the active child's shelf, with that child's logs of it. */
   removeBook: (id: string) => void;
   addTopic: (input: { name: string; hint?: string }) => TopicResult;
@@ -247,17 +255,28 @@ function normalizeNewBook(book: NewBook): NewBook {
     ...book,
     title: book.title.trim(),
     author: book.author.trim(),
+    isBilingual: book.isBilingual ? true : undefined,
     series: normalizeSeries(book.series),
     topics: normalizeBookTopics(book.topics),
   };
 }
 
-/** Fills missing details (barcodes, cover, author, series, topics) on an existing book; returns same object if unchanged. */
+/** Fills missing details (barcodes, cover, author, holding, language, series, topics) on an existing book; returns same object if unchanged. */
 function fillExistingBook(same: LibraryBook, incoming: NewBook): LibraryBook {
   const coded = bookCodes(incoming).reduce((b, code) => withCode(b, code), same);
   const coverUrl = same.coverUrl ?? incoming.coverUrl;
   const author = same.author || incoming.author;
-  const series = same.series ?? normalizeSeries(incoming.series);
+  const language =
+    bookLanguage(same) === 'unassigned' && incoming.language && incoming.language !== 'unassigned'
+      ? incoming.language
+      : same.language;
+  const holdingStatus =
+    bookHoldingStatus(same) === 'unknown' && incoming.holdingStatus && incoming.holdingStatus !== 'unknown'
+      ? incoming.holdingStatus
+      : same.holdingStatus;
+  const isBilingual = same.isBilingual || (incoming.isBilingual ? true : undefined);
+  const mergedSeriesVal = mergeSeries(same.series, incoming.series);
+  const seriesChanged = !sameSeries(same.series, mergedSeriesVal);
   const mergedTopics = mergeBookTopics(same.topics, incoming.topics);
   const topicsChanged =
     (mergedTopics?.length ?? 0) !== (same.topics?.length ?? 0) ||
@@ -266,12 +285,24 @@ function fillExistingBook(same: LibraryBook, incoming: NewBook): LibraryBook {
     coded === same &&
     coverUrl === same.coverUrl &&
     author === same.author &&
-    series === same.series &&
+    language === same.language &&
+    holdingStatus === same.holdingStatus &&
+    isBilingual === same.isBilingual &&
+    !seriesChanged &&
     !topicsChanged
   ) {
     return same;
   }
-  return { ...coded, coverUrl, author, series, topics: topicsChanged ? mergedTopics : same.topics };
+  return {
+    ...coded,
+    coverUrl,
+    author,
+    language,
+    holdingStatus,
+    isBilingual,
+    series: seriesChanged ? mergedSeriesVal : same.series,
+    topics: topicsChanged ? mergedTopics : same.topics,
+  };
 }
 
 function upsertTopicRow(rows: TopicTag[], row: TopicTag): TopicTag[] {
@@ -393,6 +424,7 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
           const cleanPatch: Partial<LibraryBook> = { ...patch };
           if ('topics' in patch) cleanPatch.topics = normalizeBookTopics(patch.topics);
           if ('series' in patch) cleanPatch.series = normalizeSeries(patch.series);
+          if ('isBilingual' in patch) cleanPatch.isBilingual = patch.isBilingual ? true : undefined;
           next.books = s.books.map((b) => (b.id === id ? { ...b, ...cleanPatch } : b));
         }
         if (status && childId) {
@@ -401,6 +433,39 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
         }
         return next;
       }),
+    updateBooks: (ids, patch) =>
+      setState((s) => {
+        const targets = new Set(ids);
+        if (!targets.size || !Object.keys(patch).length) return s;
+        const cleanPatch: Partial<LibraryBook> = { ...patch };
+        if ('isBilingual' in patch) cleanPatch.isBilingual = patch.isBilingual ? true : undefined;
+        let changed = false;
+        const books = s.books.map((b) => {
+          if (!targets.has(b.id)) return b;
+          const same = (Object.keys(cleanPatch) as (keyof LibraryBook)[]).every((k) => b[k] === cleanPatch[k]);
+          if (same) return b;
+          changed = true;
+          return { ...b, ...cleanPatch };
+        });
+        return changed ? { ...s, books } : s;
+      }),
+    autoClassifyUnassignedLanguages: () => {
+      const plan = planAutoClassifyLanguages(state.books);
+      if (plan.updates.size > 0) {
+        setState((s) => {
+          const latest = planAutoClassifyLanguages(s.books);
+          if (!latest.updates.size) return s;
+          return {
+            ...s,
+            books: s.books.map((b) => {
+              const lang = latest.updates.get(b.id);
+              return lang ? { ...b, language: lang } : b;
+            }),
+          };
+        });
+      }
+      return plan;
+    },
     removeBook: (id) =>
       setState((s) => {
         const childId = s.activeChildId;

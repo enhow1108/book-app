@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { BookCover } from '@/components/book-cover';
@@ -7,7 +7,7 @@ import { Button, Field } from '@/components/form';
 import { IsbnScanner } from '@/components/isbn-scanner';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { SeriesField, TopicBadges, TopicPicker } from '@/components/topic-picker';
+import { SeriesField, seriesVolumeText, TopicBadges, TopicPicker } from '@/components/topic-picker';
 import { Spacing } from '@/constants/theme';
 import {
   addCodeItem,
@@ -22,12 +22,14 @@ import {
 } from '@/data/checkin-list';
 import { pickCoverPhoto } from '@/data/cover-photo';
 import { toDayKey } from '@/data/dates';
+import { bookHoldingStatus, HOLDING_STATUSES } from '@/data/holding';
 import { findGoogleCover, lookupIsbn } from '@/data/isbn';
-import { LANGUAGES } from '@/data/language';
+import { ASSIGNED_LANGUAGES, bookLanguage, LANGUAGES } from '@/data/language';
 import { bookCodes, findSameBook, isbnKey } from '@/data/library';
 import { matchBooks } from '@/data/search';
 import { modeLabel, READING_MODES } from '@/data/status';
 import { useStore } from '@/data/store';
+import { normalizeSeries, seriesName } from '@/data/topics';
 import type { LibraryBook, ReadingMode } from '@/data/types';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -60,11 +62,15 @@ export function ScanCheckin({
   onModeChange: (mode: ReadingMode) => void;
 }) {
   const theme = useTheme();
-  const { children, library, checkInBooks } = useStore();
+  const { children, library, topics, checkInBooks, updateBook } = useStore();
   const [input, setInput] = useState('');
   const [items, setItems] = useState<CheckinItem[]>([]);
+  const [volumeDrafts, setVolumeDrafts] = useState<Record<string, string>>({});
   const [scanning, setScanning] = useState(false);
   const [done, setDone] = useState<string>();
+  const [lastChecked, setLastChecked] = useState<{ title: string; isbn?: string }[]>([]);
+  const [quickExpand, setQuickExpand] = useState(false);
+  const [quickDismissed, setQuickDismissed] = useState(false);
   const pendingCodes = useRef(new Set<string>());
 
   const who = children.filter((c) => selectedChildIds.includes(c.id));
@@ -74,6 +80,20 @@ export function ScanCheckin({
   const typedTitle = trimmed && !codeInput ? trimmed : '';
   const suggestions = typedTitle ? matchBooks(library, typedTitle) : [];
   const exactShelfMatch = typedTitle ? findSameBook(library, { title: typedTitle }) : undefined;
+
+  // Books just checked in that are still missing a language or topic tags (for a gentle optional hint).
+  const needsQuickClassify = useMemo(() => {
+    if (quickDismissed || !lastChecked.length) return [];
+    const out: LibraryBook[] = [];
+    const seen = new Set<string>();
+    for (const ref of lastChecked) {
+      const b = findSameBook(library, ref);
+      if (!b || seen.has(b.id)) continue;
+      seen.add(b.id);
+      if (bookLanguage(b) === 'unassigned' || !(b.topics?.length)) out.push(b);
+    }
+    return out;
+  }, [lastChecked, library, quickDismissed]);
 
   const updateItem = (id: string, patch: (item: CheckinItem) => CheckinItem) =>
     setItems((list) => list.map((item) => (item.id === id ? patch(item) : item)));
@@ -122,6 +142,7 @@ export function ScanCheckin({
     const clean = isbnKey(raw);
     if (!clean) return;
     setDone(undefined);
+    setQuickDismissed(true);
     const own = library.find((b) => bookCodes(b).includes(clean));
     const alreadyListed = items.some((i) => i.code === clean || bookCodes(i.book).includes(clean));
     setItems((list) => addCodeItem(list, clean, library).items);
@@ -134,6 +155,7 @@ export function ScanCheckin({
   function onAddInput() {
     if (!trimmed) return;
     setDone(undefined);
+    setQuickDismissed(true);
     setInput('');
     if (codeInput) {
       onCode(trimmed);
@@ -144,6 +166,7 @@ export function ScanCheckin({
 
   function onPickFromInput(picked: LibraryBook) {
     setDone(undefined);
+    setQuickDismissed(true);
     setInput('');
     setItems((list) => addLibraryItem(list, picked));
   }
@@ -183,7 +206,11 @@ export function ScanCheckin({
         ? `已幫${names}記上${dayText}「${ready[0].book.title}」${modeLabel(mode)} ${ready[0].times} 次${newCount ? '，也加進全家書架了' : ''}。`
         : `已幫${names}記上${dayText} ${ready.length} 本${totalReads > ready.length ? `（共 ${totalReads} 次）` : ''}${modeLabel(mode)}${newCount ? '，新書也加進全家書架了' : ''}。`;
     setDone(summary + (blankCount ? `${blankCount} 本沒有書名，沒有加入。` : ''));
+    setLastChecked(ready.map((r) => ({ title: r.book.title, isbn: r.book.isbn })));
+    setQuickExpand(false);
+    setQuickDismissed(false);
     setItems([]);
+    setVolumeDrafts({});
     setInput('');
   }
 
@@ -228,9 +255,73 @@ export function ScanCheckin({
       ) : null}
 
       {done && !items.length ? (
-        <ThemedText type="small" themeColor="textSecondary">
-          {done}
-        </ThemedText>
+        <View style={styles.fields}>
+          <ThemedText type="small" themeColor="textSecondary">
+            {done}
+          </ThemedText>
+          {needsQuickClassify.length > 0 ? (
+            <ThemedView
+              type="backgroundControl"
+              style={[styles.itemCard, { borderColor: theme.border }]}>
+              <View style={styles.itemActions}>
+                <ThemedText type="small" themeColor="textSecondary" style={styles.grow}>
+                  {`「${needsQuickClassify[0].title}」${
+                    needsQuickClassify.length > 1 ? `等 ${needsQuickClassify.length} 本` : ''
+                  }還沒補完語言或主題標籤，要順手補嗎？`}
+                </ThemedText>
+                <View style={styles.row}>
+                  <Button
+                    title={quickExpand ? '收起' : '順手補分類'}
+                    onPress={() => setQuickExpand((v) => !v)}
+                  />
+                  <Button title="略過" onPress={() => setQuickDismissed(true)} />
+                </View>
+              </View>
+              {quickExpand
+                ? needsQuickClassify.slice(0, 3).map((b) => {
+                    const missingLang = bookLanguage(b) === 'unassigned';
+                    const missingTopics = !(b.topics?.length);
+                    return (
+                      <View key={b.id} style={styles.fields}>
+                        <ThemedText type="smallBold" numberOfLines={1}>
+                          {b.title}
+                        </ThemedText>
+                        {missingLang ? (
+                          <View style={styles.chips}>
+                            {ASSIGNED_LANGUAGES.map((l) => (
+                              <Button
+                                key={l.value}
+                                title={l.label}
+                                onPress={() => updateBook(b.id, { language: l.value })}
+                              />
+                            ))}
+                          </View>
+                        ) : null}
+                        {missingTopics ? (
+                          <View style={styles.chips}>
+                            {topics.map((t) => (
+                              <Button
+                                key={t.id}
+                                title={t.name}
+                                selected={Boolean(b.topics?.includes(t.name))}
+                                onPress={() => {
+                                  const curr = b.topics ?? [];
+                                  const next = curr.includes(t.name)
+                                    ? curr.filter((x) => x !== t.name)
+                                    : [...curr, t.name];
+                                  updateBook(b.id, { topics: next });
+                                }}
+                              />
+                            ))}
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })
+                : null}
+            </ThemedView>
+          ) : null}
+        </View>
       ) : null}
 
       {items.length > 0 ? (
@@ -244,6 +335,8 @@ export function ScanCheckin({
               item.status === 'missing' && item.book.title.trim()
                 ? matchBooks(library, item.book.title, 4).filter((b) => b.title !== item.book.title)
                 : [];
+            const itemHolding = bookHoldingStatus(item.book);
+            const itemLang = bookLanguage(item.book);
             return (
               <ThemedView
                 key={item.id}
@@ -266,7 +359,14 @@ export function ScanCheckin({
                           : `查不到這本書（條碼 ${item.code}）。請輸入書名（書架上有的書可以從下面選），打卡後下次掃同一個條碼就會直接帶出來。`
                         : STATUS_TEXT[item.status]}
                     </ThemedText>
-                    {!showEditor ? <TopicBadges series={item.book.series} topics={item.book.topics} /> : null}
+                    {!showEditor ? (
+                      <TopicBadges
+                        holdingStatus={item.book.holdingStatus}
+                        isBilingual={item.book.isBilingual}
+                        series={item.book.series}
+                        topics={item.book.topics}
+                      />
+                    ) : null}
                   </View>
                   <Button title="✕" onPress={() => setItems((list) => list.filter((i) => i.id !== item.id))} />
                 </View>
@@ -294,20 +394,49 @@ export function ScanCheckin({
                       <Button title="選照片" onPress={() => onPhoto(item.id, 'library')} />
                     </View>
                     <View style={styles.chips}>
+                      {HOLDING_STATUSES.map((h) => (
+                        <Button
+                          key={h.value}
+                          title={h.label}
+                          selected={itemHolding === h.value}
+                          onPress={() =>
+                            updateItem(item.id, (i) => ({ ...i, book: { ...i.book, holdingStatus: h.value } }))
+                          }
+                        />
+                      ))}
+                    </View>
+                    <View style={styles.chips}>
                       {LANGUAGES.map((l) => (
                         <Button
                           key={l.value}
                           title={l.label}
-                          selected={item.book.language === l.value}
+                          selected={itemLang === l.value}
                           onPress={() =>
                             updateItem(item.id, (i) => ({ ...i, book: { ...i.book, language: l.value } }))
                           }
                         />
                       ))}
+                      <Button
+                        title={item.book.isBilingual ? '✓ 雙語書' : '雙語書'}
+                        selected={Boolean(item.book.isBilingual)}
+                        onPress={() =>
+                          updateItem(item.id, (i) => ({
+                            ...i,
+                            book: { ...i.book, isBilingual: !i.book.isBilingual },
+                          }))
+                        }
+                      />
                     </View>
                     <SeriesField
-                      value={item.book.series ?? ''}
-                      onChange={(series) => updateItem(item.id, (i) => ({ ...i, book: { ...i.book, series } }))}
+                      value={seriesName(item.book.series) ?? ''}
+                      volumeText={volumeDrafts[item.id] ?? seriesVolumeText(item.book.series)}
+                      onVolumeTextChange={(raw) => setVolumeDrafts((d) => ({ ...d, [item.id]: raw }))}
+                      onChange={(name, volume) =>
+                        updateItem(item.id, (i) => ({
+                          ...i,
+                          book: { ...i.book, series: normalizeSeries({ name, volume }) },
+                        }))
+                      }
                     />
                     <TopicPicker
                       compact

@@ -6,7 +6,7 @@ import { Button, Field } from '@/components/form';
 import { IsbnScanner } from '@/components/isbn-scanner';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { SeriesField, TopicBadges, TopicPicker } from '@/components/topic-picker';
+import { SeriesField, seriesVolumeText, TopicBadges, TopicPicker } from '@/components/topic-picker';
 import { Spacing } from '@/constants/theme';
 import {
   addCodeItem,
@@ -19,13 +19,15 @@ import {
   type CheckinItem,
 } from '@/data/checkin-list';
 import { pickCoverPhoto } from '@/data/cover-photo';
+import { bookHoldingStatus, HOLDING_STATUSES } from '@/data/holding';
 import { findGoogleCover, lookupIsbn } from '@/data/isbn';
-import { LANGUAGES } from '@/data/language';
+import { bookLanguage, LANGUAGES } from '@/data/language';
 import { bookCodes, findSameBook, isbnKey } from '@/data/library';
 import { matchBooks } from '@/data/search';
 import { modeLabel, READING_MODES } from '@/data/status';
 import { useStore } from '@/data/store';
-import type { LibraryBook, ReadingMode } from '@/data/types';
+import { normalizeSeries, seriesName } from '@/data/topics';
+import type { HoldingStatus, LibraryBook, ReadingMode } from '@/data/types';
 import { useTheme } from '@/hooks/use-theme';
 
 const STATUS_TEXT: Record<CheckinItem['status'], string> = {
@@ -46,6 +48,8 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
   const { children, library, addBooks } = useStore();
   const [input, setInput] = useState('');
   const [items, setItems] = useState<CheckinItem[]>([]);
+  const [defaultHolding, setDefaultHolding] = useState<HoldingStatus>('owned');
+  const [volumeDrafts, setVolumeDrafts] = useState<Record<string, string>>({});
   const [scanning, setScanning] = useState(false);
   const [childIds, setChildIds] = useState<string[]>([]);
   const [mode, setMode] = useState<ReadingMode>('self');
@@ -107,7 +111,7 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
     setDone(undefined);
     const own = library.find((b) => bookCodes(b).includes(clean));
     const alreadyListed = items.some((i) => i.code === clean || bookCodes(i.book).includes(clean));
-    setItems((list) => addCodeItem(list, clean, library).items);
+    setItems((list) => addCodeItem(list, clean, library, defaultHolding).items);
     if (!own && !alreadyListed && !pendingCodes.current.has(clean)) {
       pendingCodes.current.add(clean);
       lookUpCode(clean).finally(() => pendingCodes.current.delete(clean));
@@ -122,7 +126,7 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
       onCode(trimmed);
       return;
     }
-    setItems((list) => addTitleItem(list, trimmed, library));
+    setItems((list) => addTitleItem(list, trimmed, library, defaultHolding));
   }
 
   function onPickFromInput(picked: LibraryBook) {
@@ -163,6 +167,7 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
       ].join(''),
     );
     setItems([]);
+    setVolumeDrafts({});
     setInput('');
   }
 
@@ -173,8 +178,20 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
         <Button title="收起" onPress={onClose} />
       </View>
       <ThemedText type="small" themeColor="textSecondary">
-        可掃描條碼或輸入書名，一次加一本或多本進全家書架。
+        只有書名必填；可掃描條碼或輸入書名，一次加一本或多本進全家書架。
       </ThemedText>
+      <View style={styles.chips}>
+        <Button
+          title="在家（買的）"
+          selected={defaultHolding === 'owned'}
+          onPress={() => setDefaultHolding('owned')}
+        />
+        <Button
+          title="圖書館借閱中"
+          selected={defaultHolding === 'library'}
+          onPress={() => setDefaultHolding('library')}
+        />
+      </View>
       <Field
         placeholder="ISBN、條碼或書名"
         value={input}
@@ -212,6 +229,8 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
               item.status === 'missing' && item.book.title.trim()
                 ? matchBooks(library, item.book.title, 4).filter((b) => b.title !== item.book.title)
                 : [];
+            const itemHolding = bookHoldingStatus(item.book);
+            const itemLang = bookLanguage(item.book);
             return (
               <ThemedView
                 key={item.id}
@@ -234,7 +253,14 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
                           : `${STATUS_TEXT.missing}（條碼 ${item.code}）`
                         : STATUS_TEXT[item.status]}
                     </ThemedText>
-                    {!showEditor ? <TopicBadges series={item.book.series} topics={item.book.topics} /> : null}
+                    {!showEditor ? (
+                      <TopicBadges
+                        holdingStatus={item.book.holdingStatus}
+                        isBilingual={item.book.isBilingual}
+                        series={item.book.series}
+                        topics={item.book.topics}
+                      />
+                    ) : null}
                   </View>
                   {item.status === 'manual' || item.status === 'found' ? (
                     <Button
@@ -268,20 +294,49 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
                       <Button title="選照片" onPress={() => onPhoto(item.id, 'library')} />
                     </View>
                     <View style={styles.chips}>
+                      {HOLDING_STATUSES.map((h) => (
+                        <Button
+                          key={h.value}
+                          title={h.label}
+                          selected={itemHolding === h.value}
+                          onPress={() =>
+                            updateItem(item.id, (i) => ({ ...i, book: { ...i.book, holdingStatus: h.value } }))
+                          }
+                        />
+                      ))}
+                    </View>
+                    <View style={styles.chips}>
                       {LANGUAGES.map((l) => (
                         <Button
                           key={l.value}
                           title={l.label}
-                          selected={item.book.language === l.value}
+                          selected={itemLang === l.value}
                           onPress={() =>
                             updateItem(item.id, (i) => ({ ...i, book: { ...i.book, language: l.value } }))
                           }
                         />
                       ))}
+                      <Button
+                        title={item.book.isBilingual ? '✓ 雙語書' : '雙語書'}
+                        selected={Boolean(item.book.isBilingual)}
+                        onPress={() =>
+                          updateItem(item.id, (i) => ({
+                            ...i,
+                            book: { ...i.book, isBilingual: !i.book.isBilingual },
+                          }))
+                        }
+                      />
                     </View>
                     <SeriesField
-                      value={item.book.series ?? ''}
-                      onChange={(series) => updateItem(item.id, (i) => ({ ...i, book: { ...i.book, series } }))}
+                      value={seriesName(item.book.series) ?? ''}
+                      volumeText={volumeDrafts[item.id] ?? seriesVolumeText(item.book.series)}
+                      onVolumeTextChange={(raw) => setVolumeDrafts((d) => ({ ...d, [item.id]: raw }))}
+                      onChange={(name, volume) =>
+                        updateItem(item.id, (i) => ({
+                          ...i,
+                          book: { ...i.book, series: normalizeSeries({ name, volume }) },
+                        }))
+                      }
                     />
                     <TopicPicker
                       compact
