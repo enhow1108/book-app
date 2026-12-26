@@ -18,11 +18,14 @@ import {
   readyCheckinItems,
   type CheckinItem,
 } from '@/data/checkin-list';
+import { isValidDayKey } from '@/data/book-meta';
 import { pickCoverPhoto } from '@/data/cover-photo';
+import { toDayKey } from '@/data/dates';
 import { bookHoldingStatus, HOLDING_STATUSES } from '@/data/holding';
 import { findGoogleCover, lookupIsbn } from '@/data/isbn';
 import { bookLanguage, LANGUAGES } from '@/data/language';
 import { bookCodes, findSameBook, isbnKey } from '@/data/library';
+import { addDays } from '@/data/library-loans';
 import { matchBooks } from '@/data/search';
 import { modeLabel, READING_MODES } from '@/data/status';
 import { useStore } from '@/data/store';
@@ -49,6 +52,7 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
   const [input, setInput] = useState('');
   const [items, setItems] = useState<CheckinItem[]>([]);
   const [defaultHolding, setDefaultHolding] = useState<HoldingStatus>('owned');
+  const [defaultDueDate, setDefaultDueDate] = useState('');
   const [volumeDrafts, setVolumeDrafts] = useState<Record<string, string>>({});
   const [scanning, setScanning] = useState(false);
   const [childIds, setChildIds] = useState<string[]>([]);
@@ -105,13 +109,15 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const cleanDefaultDue = defaultHolding === 'library' && isValidDayKey(defaultDueDate.trim()) ? defaultDueDate.trim() : null;
+
   function onCode(raw: string) {
     const clean = isbnKey(raw);
     if (!clean) return;
     setDone(undefined);
     const own = library.find((b) => bookCodes(b).includes(clean));
     const alreadyListed = items.some((i) => i.code === clean || bookCodes(i.book).includes(clean));
-    setItems((list) => addCodeItem(list, clean, library, defaultHolding).items);
+    setItems((list) => addCodeItem(list, clean, library, defaultHolding, cleanDefaultDue).items);
     if (!own && !alreadyListed && !pendingCodes.current.has(clean)) {
       pendingCodes.current.add(clean);
       lookUpCode(clean).finally(() => pendingCodes.current.delete(clean));
@@ -126,7 +132,7 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
       onCode(trimmed);
       return;
     }
-    setItems((list) => addTitleItem(list, trimmed, library, defaultHolding));
+    setItems((list) => addTitleItem(list, trimmed, library, defaultHolding, cleanDefaultDue));
   }
 
   function onPickFromInput(picked: LibraryBook) {
@@ -192,6 +198,18 @@ export function AddBookForm({ onClose }: { onClose: () => void }) {
           onPress={() => setDefaultHolding('library')}
         />
       </View>
+      {defaultHolding === 'library' ? (
+        <View style={styles.row}>
+          <Field
+            style={styles.grow}
+            placeholder="北市圖到期日（選填，YYYY-MM-DD）"
+            value={defaultDueDate}
+            onChangeText={setDefaultDueDate}
+            onClear={() => setDefaultDueDate('')}
+          />
+          <Button title="+30天" onPress={() => setDefaultDueDate(addDays(toDayKey(new Date()), 30))} />
+        </View>
+      ) : null}
       <Field
         placeholder="ISBN、條碼或書名"
         value={input}

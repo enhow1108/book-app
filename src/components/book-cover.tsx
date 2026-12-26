@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
+import { isCurrentlyBorrowed } from '@/data/book-meta';
 import type { Book } from '@/data/types';
 
 const COLORS = ['#DFBF72', '#D4A56A', '#D99E82', '#9FB892', '#8FAFC0', '#C9B17C', '#CFA0A0', '#BFA98B'];
@@ -57,13 +58,13 @@ export function BookCover({
   book,
   width = 48,
 }: {
-  book: Pick<Book, 'title' | 'coverUrl' | 'isbn' | 'holdingStatus'>;
+  book: Pick<Book, 'title' | 'coverUrl' | 'isbn' | 'holdingStatus' | 'library'>;
   width?: number;
 }) {
   const [, setMisses] = useState(0);
   const size = { width, height: Math.round(width * 1.45) };
   const source = coverSources(book)[0];
-  const isLibrary = book.holdingStatus === 'library' && width >= 32;
+  const isLibrary = isCurrentlyBorrowed(book) && width >= 32;
 
   // The colored cover is drawn first and the image laid over it once it loads,
   // so the shelf is never blank while covers are on their way.

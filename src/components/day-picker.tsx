@@ -27,8 +27,16 @@ export function dayLabel(day: string) {
   return `${year}${d.getMonth() + 1} 月 ${d.getDate()} 日（${WEEKDAYS[d.getDay()]}）`;
 }
 
-/** Steps a date back and forth a day at a time, or picks it from a month calendar; it never goes past today. */
-export function DayPicker({ day, onChange }: { day: string; onChange: (day: string) => void }) {
+/** Steps a date back and forth a day at a time, or picks it from a month calendar. */
+export function DayPicker({
+  day,
+  onChange,
+  allowFuture = false,
+}: {
+  day: string;
+  onChange: (day: string) => void;
+  allowFuture?: boolean;
+}) {
   const today = toDayKey(new Date());
   const [open, setOpen] = useState(false);
   return (
@@ -40,13 +48,14 @@ export function DayPicker({ day, onChange }: { day: string; onChange: (day: stri
             {dayLabel(day)}
           </ThemedText>
         </Pressable>
-        <Button title="後一天 ›" onPress={() => onChange(shiftDay(day, 1))} disabled={day >= today} />
+        <Button title="後一天 ›" onPress={() => onChange(shiftDay(day, 1))} disabled={!allowFuture && day >= today} />
         <Button title="📅 選日期" selected={open} onPress={() => setOpen(!open)} />
         {day !== today ? <Button title="回到今天" onPress={() => onChange(today)} /> : null}
       </View>
       {open ? (
         <MonthPicker
           day={day}
+          allowFuture={allowFuture}
           onPick={(picked) => {
             onChange(picked);
             setOpen(false);
@@ -57,8 +66,16 @@ export function DayPicker({ day, onChange }: { day: string; onChange: (day: stri
   );
 }
 
-/** A month of days to tap, with month and year steps; days after today can't be picked. */
-function MonthPicker({ day, onPick }: { day: string; onPick: (day: string) => void }) {
+/** A month of days to tap, with month and year steps. */
+function MonthPicker({
+  day,
+  allowFuture,
+  onPick,
+}: {
+  day: string;
+  allowFuture: boolean;
+  onPick: (day: string) => void;
+}) {
   const theme = useTheme();
   const today = toDayKey(new Date());
   const [month, setMonth] = useState(() => day.slice(0, 7));
@@ -70,7 +87,7 @@ function MonthPicker({ day, onPick }: { day: string; onPick: (day: string) => vo
     ...Array.from({ length: days }, (_, i) => toDayKey(new Date(y, m - 1, i + 1))),
   ];
   const step = (months: number) => setMonth(toDayKey(new Date(y, m - 1 + months, 1)).slice(0, 7));
-  const canGoOn = (months: number) => toDayKey(new Date(y, m - 1 + months, 1)) <= today;
+  const canGoOn = (months: number) => allowFuture || toDayKey(new Date(y, m - 1 + months, 1)) <= today;
   return (
     <View style={styles.month}>
       <View style={styles.row}>
@@ -92,7 +109,7 @@ function MonthPicker({ day, onPick }: { day: string; onPick: (day: string) => vo
           d ? (
             <Pressable
               key={d}
-              disabled={d > today}
+              disabled={!allowFuture && d > today}
               onPress={() => onPick(d)}
               accessibilityRole="button"
               accessibilityLabel={`選 ${Number(d.slice(5, 7))} 月 ${Number(d.slice(8))} 日`}
@@ -100,7 +117,7 @@ function MonthPicker({ day, onPick }: { day: string; onPick: (day: string) => vo
                 styles.cell,
                 styles.dayCell,
                 d === day && { backgroundColor: theme.backgroundSelected },
-                d > today && styles.future,
+                !allowFuture && d > today && styles.future,
               ]}>
               <ThemedText type={d === day || d === today ? 'smallBold' : 'small'}>{Number(d.slice(8))}</ThemedText>
             </Pressable>

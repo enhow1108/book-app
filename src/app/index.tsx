@@ -21,11 +21,9 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 
 export default function CheckinScreen() {
   const scheme = useColorScheme();
-  const { activeChild, children, library, allLogs, state, addLog, changeReadsToday, setActiveChild } = useStore();
-  const [bookId, setBookId] = useState<string>();
+  const { activeChild, children, library, allLogs, state, changeReadsToday, setActiveChild } = useStore();
   const [search, setSearch] = useState('');
   const [mode, setMode] = useState<ReadingMode>('self');
-  const [note, setNote] = useState('');
   const [day, setDay] = useState(() => toDayKey(new Date()));
   const [editingLogId, setEditingLogId] = useState<string>();
   const [childIds, setChildIds] = useState<string[]>();
@@ -66,8 +64,6 @@ export default function CheckinScreen() {
     [allLogs, who.length, selectedIdSet],
   );
 
-  // The picked book may belong to another child after switching profiles.
-  const canSave = library.some((b) => b.id === bookId) && note.trim().length > 0 && who.length > 0;
   // Reads are logged on the picked day, today unless a parent goes back to catch up.
   const today = day;
   const dayWord = day === toDayKey(new Date()) ? '今天' : '這天';
@@ -89,9 +85,6 @@ export default function CheckinScreen() {
   );
   // Only the most recent few, since an imported library can hold thousands of books.
   const recent = matching.slice(0, query ? 20 : 10);
-  const noteChoices = matching.slice(0, 12);
-  const picked = library.find((b) => b.id === bookId);
-  if (picked && !noteChoices.includes(picked)) noteChoices.unshift(picked);
 
   const totals = useMemo(() => bookStats(scopeLogs), [scopeLogs]);
   const todays = useMemo(() => bookStats(scopeLogs.filter((l) => l.date === today)), [scopeLogs, today]);
@@ -118,12 +111,6 @@ export default function CheckinScreen() {
   const editingLog = allLogs.find((l) => l.id === editingLogId);
   const dayLogs = scopeLogs.filter((l) => l.date === day);
   const whoLabel = who.length > 0 ? who.map((c) => c.name).join('、') : '全家';
-
-  function onSave() {
-    if (!bookId || !selectedIds.length) return;
-    addLog({ bookId, times: 1, mode, note: note.trim(), date: day }, selectedIds);
-    setNote('');
-  }
 
   return (
     <ThemedView style={[styles.container, tint && { backgroundColor: tint }]}>
@@ -236,23 +223,6 @@ export default function CheckinScreen() {
               ) : null}
             </ThemedView>
           ) : null}
-
-          <ThemedView type="backgroundElement" style={styles.card}>
-            <ThemedText type="smallBold">寫一句心得</ThemedText>
-            {library.length === 0 ? (
-              <ThemedText type="small" themeColor="textSecondary">
-                先到「書架」加一本書。
-              </ThemedText>
-            ) : (
-              <View style={styles.chips}>
-                {noteChoices.map((b) => (
-                  <Button key={b.id} title={b.title} selected={b.id === bookId} onPress={() => setBookId(b.id)} />
-                ))}
-              </View>
-            )}
-            <Field placeholder="今天讀完的心得" value={note} onChangeText={setNote} />
-            <Button title="打卡" onPress={onSave} disabled={!canSave} />
-          </ThemedView>
 
           {editingLog ? <LogEditor key={editingLog.id} log={editingLog} onClose={() => setEditingLogId(undefined)} /> : null}
         </ScrollView>

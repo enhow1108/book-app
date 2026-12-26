@@ -20,6 +20,7 @@ import {
   type LegacyState,
   type State,
 } from './library';
+import { normalizeAvoidInfo, normalizeLibraryInfo, parseAuthors } from './book-meta';
 import { bookHoldingStatus } from './holding';
 import { bookLanguage, planAutoClassifyLanguages, type AutoClassifyPlan } from './language';
 import {
@@ -251,29 +252,42 @@ function localOnly(changes: Changes, applied: Map<string, Row | null>): Changes 
 }
 
 function normalizeNewBook(book: NewBook): NewBook {
+  const author = book.author.trim();
+  const authors = parseAuthors(author, book.authors);
   return {
     ...book,
     title: book.title.trim(),
-    author: book.author.trim(),
+    author,
+    authors: authors.length ? authors : undefined,
     isBilingual: book.isBilingual ? true : undefined,
+    avoidInfo: normalizeAvoidInfo(book.avoidInfo),
+    library: normalizeLibraryInfo(book.library),
     series: normalizeSeries(book.series),
     topics: normalizeBookTopics(book.topics),
   };
 }
 
-/** Fills missing details (barcodes, cover, author, holding, language, series, topics) on an existing book; returns same object if unchanged. */
+/** Fills missing details (barcodes, cover, author, holding, language, series, topics, library) on an existing book; returns same object if unchanged. */
 function fillExistingBook(same: LibraryBook, incoming: NewBook): LibraryBook {
   const coded = bookCodes(incoming).reduce((b, code) => withCode(b, code), same);
   const coverUrl = same.coverUrl ?? incoming.coverUrl;
   const author = same.author || incoming.author;
+  const authors = same.authors?.length ? same.authors : incoming.authors;
   const language =
     bookLanguage(same) === 'unassigned' && incoming.language && incoming.language !== 'unassigned'
       ? incoming.language
       : same.language;
+  const incomingHasActiveLoan = Boolean(incoming.library?.dueDate);
+  const library =
+    incomingHasActiveLoan && !same.library?.dueDate
+      ? incoming.library
+      : same.library ?? incoming.library;
   const holdingStatus =
-    bookHoldingStatus(same) === 'unknown' && incoming.holdingStatus && incoming.holdingStatus !== 'unknown'
-      ? incoming.holdingStatus
-      : same.holdingStatus;
+    incomingHasActiveLoan && bookHoldingStatus(same) !== 'library'
+      ? 'library'
+      : bookHoldingStatus(same) === 'unknown' && incoming.holdingStatus && incoming.holdingStatus !== 'unknown'
+        ? incoming.holdingStatus
+        : same.holdingStatus;
   const isBilingual = same.isBilingual || (incoming.isBilingual ? true : undefined);
   const mergedSeriesVal = mergeSeries(same.series, incoming.series);
   const seriesChanged = !sameSeries(same.series, mergedSeriesVal);
@@ -285,8 +299,10 @@ function fillExistingBook(same: LibraryBook, incoming: NewBook): LibraryBook {
     coded === same &&
     coverUrl === same.coverUrl &&
     author === same.author &&
+    authors === same.authors &&
     language === same.language &&
     holdingStatus === same.holdingStatus &&
+    library === same.library &&
     isBilingual === same.isBilingual &&
     !seriesChanged &&
     !topicsChanged
@@ -297,8 +313,10 @@ function fillExistingBook(same: LibraryBook, incoming: NewBook): LibraryBook {
     ...coded,
     coverUrl,
     author,
+    authors,
     language,
     holdingStatus,
+    library,
     isBilingual,
     series: seriesChanged ? mergedSeriesVal : same.series,
     topics: topicsChanged ? mergedTopics : same.topics,
@@ -420,12 +438,29 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
       setState((s) => {
         const childId = s.activeChildId;
         const next = { ...s };
-        if (Object.keys(patch).length) {
-          const cleanPatch: Partial<LibraryBook> = { ...patch };
-          if ('topics' in patch) cleanPatch.topics = normalizeBookTopics(patch.topics);
-          if ('series' in patch) cleanPatch.series = normalizeSeries(patch.series);
-          if ('isBilingual' in patch) cleanPatch.isBilingual = patch.isBilingual ? true : undefined;
-          next.books = s.books.map((b) => (b.id === id ? { ...b, ...cleanPatch } : b));
+        const cleanPatch: Partial<LibraryBook> = { ...patch };
+        if ('author' in patch && !('authors' in patch)) {
+          const parsed = parseAuthors(patch.author);
+          cleanPatch.authors = parsed.length ? parsed : undefined;
+        }
+        if ('topics' in patch) cleanPatch.topics = normalizeBookTopics(patch.topics);
+        if ('series' in patch) cleanPatch.series = normalizeSeries(patch.series);
+        if ('isBilingual' in patch) cleanPatch.isBilingual = patch.isBilingual ? true : undefined;
+        if ('avoidInfo' in patch) cleanPatch.avoidInfo = normalizeAvoidInfo(patch.avoidInfo);
+        if ('library' in patch) cleanPatch.library = normalizeLibraryInfo(patch.library);
+        if (status && status !== 'avoid' && !('avoidInfo' in patch)) {
+          cleanPatch.avoidInfo = undefined;
+        }
+        if (Object.keys(cleanPatch).length) {
+          next.books = s.books.map((b) => {
+            if (b.id !== id) return b;
+            const merged = { ...b, ...cleanPatch };
+            // Keep holdingStatus and library.dueDate consistent when either changes cleanly.
+            if ('holdingStatus' in cleanPatch && cleanPatch.holdingStatus === 'gone' && merged.library?.dueDate && !('library' in cleanPatch)) {
+              merged.library = { ...merged.library, dueDate: null };
+            }
+            return merged;
+          });
         }
         if (status && childId) {
           const shelved = onShelf(next, childId, id, status);
@@ -442,10 +477,18 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
         let changed = false;
         const books = s.books.map((b) => {
           if (!targets.has(b.id)) return b;
-          const same = (Object.keys(cleanPatch) as (keyof LibraryBook)[]).every((k) => b[k] === cleanPatch[k]);
+          const nextBook: LibraryBook = { ...b, ...cleanPatch };
+          if (cleanPatch.holdingStatus === 'gone' && nextBook.library?.dueDate && !('library' in cleanPatch)) {
+            nextBook.library = { ...nextBook.library, dueDate: null };
+          } else if (cleanPatch.holdingStatus === 'owned' && nextBook.library?.dueDate && !('library' in cleanPatch)) {
+            nextBook.library = { source: 'owned', dueDate: null };
+          }
+          const same =
+            (Object.keys(cleanPatch) as (keyof LibraryBook)[]).every((k) => b[k] === nextBook[k]) &&
+            b.library === nextBook.library;
           if (same) return b;
           changed = true;
-          return { ...b, ...cleanPatch };
+          return nextBook;
         });
         return changed ? { ...s, books } : s;
       }),

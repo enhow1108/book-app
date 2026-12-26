@@ -10,7 +10,32 @@ export type BookSeries = {
 };
 
 /** Where a book is in the child's reading; books saved before statuses existed count as reading. */
-export type BookStatus = 'want' | 'reading' | 'done';
+export type BookStatus = 'want' | 'reading' | 'done' | 'avoid';
+
+/** Quick per-child rating replacing free-form book reviews; defaults to 'neutral'. */
+export type BookRating = 'love' | 'like' | 'neutral' | 'dislike';
+
+/** Map from child rating key (e.g. 'xinyi', 'hanhan', or child id) to rating. */
+export type BookRatings = Record<string, BookRating>;
+
+export type AvoidType = 'permanent' | 'too_early';
+
+/** Optional metadata kept only while a book is marked as 'avoid' (避雷). */
+export type AvoidInfo = {
+  type: AvoidType;
+  reason?: string;
+  /** Optional YYYY-MM-DD date to revisit, used when type === 'too_early'. */
+  revisitAfter?: string;
+};
+
+export type LibrarySource = 'tpml' | 'owned' | 'other';
+
+/** Lightweight borrowing metadata; returning clears `dueDate` to null with no loan history. */
+export type BookLibraryInfo = {
+  source: LibrarySource;
+  /** Due date in YYYY-MM-DD, or null when not currently borrowed. */
+  dueDate: string | null;
+};
 
 /** Who did the reading. */
 export type ReadingMode = 'self' | 'mom' | 'together';
@@ -44,12 +69,20 @@ export type LibraryBook = {
   id: string;
   title: string;
   author: string;
+  /** Parsed list of individual authors (e.g. ['Valerie Thomas', 'Korky Paul']); falls back to splitting `author`. */
+  authors?: string[];
   /** Primary language used for 100%-sum monthly stats; missing values count as 'unassigned'. */
   language?: BookLanguage;
   /** Display-only flag for bilingual books; never double-counted in language stats. */
   isBilingual?: boolean;
   /** Current physical holding status; missing values count as 'unknown'. */
   holdingStatus?: HoldingStatus;
+  /** Per-child quick ratings (replaces free-form review text); missing entries default to 'neutral'. */
+  ratings?: BookRatings;
+  /** Present when the book is marked 'avoid' (避雷). */
+  avoidInfo?: AvoidInfo;
+  /** Lightweight library loan metadata (source + dueDate). */
+  library?: BookLibraryInfo;
   isbn?: string;
   /** Other barcodes typed in for this book, e.g. another edition's ISBN or a magazine code, so scanning them finds it. */
   codes?: string[];

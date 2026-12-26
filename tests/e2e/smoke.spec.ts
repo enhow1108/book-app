@@ -126,7 +126,7 @@ test('a full backup restores into a fresh browser', async ({ page, browser }) =>
 });
 
 test('every tab opens, also straight from its address', async ({ page }) => {
-  for (const path of ['', 'shelf', 'history', 'children']) {
+  for (const path of ['', 'shelf', 'library', 'history', 'children']) {
     await page.goto(path);
     await expect(page.getByRole('link', { name: '孩子', exact: true })).toBeVisible();
   }
@@ -664,6 +664,122 @@ test('holding status, batch edit, library cover badge, monthly language stats, a
   await expect(shown(page, /已完成自動初分 1 本（日文 1 本）/).first()).toBeVisible();
   await expect(shown(page, '日文').first()).toBeVisible();
   await expect(shown(page, '未分類')).toHaveCount(0);
+});
+
+test('ratings, avoid status, clickable author read-list, and TPML library borrow/return organizer', async ({ page }) => {
+  await addChild(page, '心譯');
+  await addChild(page, '瀚瀚');
+
+  // Check-in page no longer has the old 寫一句心得 card.
+  await tab(page, '打卡');
+  await expect(shown(page, '寫一句心得')).toHaveCount(0);
+
+  // Compute reference dates matching today's loanCutoffs so the test works on any calendar day.
+  const today = new Date();
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const shift = (days: number) => {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + days);
+    return fmt(d);
+  };
+  const daysToFri = (5 - today.getDay() + 7) % 7;
+  const thisFriday = shift(daysToFri);
+  const nextFriday = shift(daysToFri + 7);
+  const nextWeekDue = shift(daysToFri + 3);
+
+  // Add 4 books with multi-author and TPML due dates on the bookshelf.
+  await tab(page, '書架');
+  await button(page, '＋ 新增書籍').click();
+  await button(page, '圖書館借閱中').click();
+  const input = page.getByPlaceholder('ISBN、條碼或書名').filter({ visible: true }).first();
+  const dueInput = page.getByPlaceholder('北市圖到期日（選填，YYYY-MM-DD）').filter({ visible: true }).first();
+
+  // 1) This week due (will stay unread)
+  await dueInput.fill(thisFriday);
+  await input.fill('Winnie in Winter');
+  await button(page, '加入').click();
+  await button(page, '補充資訊').click();
+  await page.getByPlaceholder('作者', { exact: true }).filter({ visible: true }).first().fill('Valerie Thomas, Korky Paul');
+  await button(page, '加入全家書架').click();
+
+  // 2) This week due (will be read & rated ❤️ 超愛)
+  await dueInput.fill(thisFriday);
+  await input.fill('Winnie Flies Again');
+  await button(page, '加入').click();
+  await button(page, '補充資訊').click();
+  await page.getByPlaceholder('作者', { exact: true }).filter({ visible: true }).first().fill('Valerie Thomas, Korky Paul');
+  await button(page, '加入全家書架').click();
+
+  // 3) Next week due (unread)
+  await dueInput.fill(nextWeekDue);
+  await input.fill('下週未讀繪本');
+  await button(page, '加入').click();
+  await button(page, '加入全家書架').click();
+
+  // 4) Next week due (will be read -> auto-collapsed in section 3)
+  await dueInput.fill(nextFriday);
+  await input.fill('下週已讀繪本');
+  await button(page, '加入').click();
+  await button(page, '加入全家書架').click();
+  await button(page, '收起').click();
+
+  // Check in reads for Winnie Flies Again & 下週已讀繪本.
+  await tab(page, '打卡');
+  await page.getByPlaceholder('ISBN、條碼或書名').filter({ visible: true }).first().fill('Winnie Flies Again');
+  await button(page, '加入').click();
+  await page.getByPlaceholder('ISBN、條碼或書名').filter({ visible: true }).first().fill('下週已讀繪本');
+  await button(page, '加入').click();
+  await button(page, '打卡（2 本）').click();
+
+  // Open BookDetail for Winnie Flies Again: quick rating, avoid status, clickable authors, and loan controls.
+  await tab(page, '書架');
+  await button(page, '清單').click();
+  await shown(page, 'Winnie Flies Again').first().click();
+
+  // Quick ratings: default 普通, tap ❤️ 超愛 for 心譯.
+  await expect(shown(page, '快速評分').first()).toBeVisible();
+  await shown(page, '❤️ 超愛').first().click();
+
+  // Clickable split authors: Valerie Thomas & Korky Paul are separate links.
+  await expect(page.getByLabel('查看作者「Valerie Thomas」的已讀清單')).toBeVisible();
+  await expect(page.getByLabel('查看作者「Korky Paul」的已讀清單')).toBeVisible();
+  await page.getByLabel('查看作者「Valerie Thomas」的已讀清單').click();
+  const authorList = page.getByTestId('author-read-list');
+  await expect(authorList.getByText('已讀清單（共 1 本，依書名排序）', { exact: true })).toBeVisible();
+  await expect(authorList.getByText('Winnie Flies Again', { exact: true })).toBeVisible();
+  await expect(authorList.getByText('Winnie in Winter', { exact: true })).toHaveCount(0);
+  await button(page, '關閉清單').click();
+
+  // Avoid status: expand 避雷設定, pick 太早，之後再看, save reason, then switch back to 讀完了.
+  await button(page, '避雷').click();
+  await expect(shown(page, '避雷設定').first()).toBeVisible();
+  await button(page, '太早，之後再看').click();
+  await page.getByPlaceholder('原因（選填，一句話，例如：字太多）').fill('字太多');
+  await button(page, '儲存原因').click();
+  await button(page, '讀完了').click();
+  await expect(shown(page, '避雷設定')).toHaveCount(0);
+  await button(page, '關閉').click();
+
+  // Open new 借還 tab -> verify all 3 sections, ❤️ highlight, renew +30d, return, and collapsed read section.
+  await tab(page, '借還');
+  await expect(shown(page, '圖書館借還書整理').first()).toBeVisible();
+  await expect(shown(page, 'Winnie in Winter').first()).toBeVisible();
+  await expect(shown(page, '❤️ Winnie Flies Again').first()).toBeVisible();
+  await expect(shown(page, '❤️ 心譯超愛 · 值得追同系列或同作者').first()).toBeVisible();
+  await expect(shown(page, '下週未讀繪本').first()).toBeVisible();
+  // Next-week read book is auto-collapsed by default.
+  await expect(shown(page, '下週已讀繪本')).toHaveCount(0);
+  await button(page, '已讀自動折疊（1 本）').click();
+  await expect(shown(page, '下週已讀繪本').first()).toBeVisible();
+
+  // Renew Winnie in Winter (+30 days) -> moves out of Section 1 into 之後到期.
+  await button(page, '續借 (+30天)').click();
+  await expect(shown(page, '本週沒有未讀的到期書。').first()).toBeVisible();
+  await expect(shown(page, '之後到期（1 本）').first()).toBeVisible();
+
+  // Return Winnie Flies Again -> clears dueDate and removes it from Section 2.
+  await button(page, '已歸還').click();
+  await expect(shown(page, '本週沒有已讀待還的書。').first()).toBeVisible();
 });
 
 

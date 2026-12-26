@@ -457,5 +457,39 @@ test('updateBooks batch-edits holdingStatus and language, and autoClassifyUnassi
   expect(result.current.library.find((b) => b.id === 'b2')?.holdingStatus).toBeUndefined();
 });
 
+test('updateBook persists ratings, avoidInfo (cleared when leaving avoid), authors[], and library dueDate', async () => {
+  const { result } = await openStore(twoKids);
+  await act(() =>
+    result.current.addBook({
+      title: 'Winnie Flies Again',
+      author: 'Valerie Thomas, Korky Paul',
+      language: 'en',
+    }),
+  );
+  const id = result.current.library[0].id;
+  expect(result.current.library[0].authors).toEqual(['Valerie Thomas', 'Korky Paul']);
+
+  await act(() =>
+    result.current.updateBook(id, {
+      ratings: { xinyi: 'love', hanhan: 'like' },
+      status: 'avoid',
+      avoidInfo: { type: 'too_early', reason: '字太多', revisitAfter: '2027-06-01' },
+      library: { source: 'tpml', dueDate: '2027-01-08' },
+      holdingStatus: 'library',
+    }),
+  );
+  expect(result.current.library[0]).toMatchObject({
+    ratings: { xinyi: 'love', hanhan: 'like' },
+    avoidInfo: { type: 'too_early', reason: '字太多', revisitAfter: '2027-06-01' },
+    library: { source: 'tpml', dueDate: '2027-01-08' },
+  });
+  expect(result.current.books[0].status).toBe('avoid');
+
+  // Switching status away from avoid clears avoidInfo; marking holdingStatus gone clears active dueDate.
+  await act(() => result.current.updateBook(id, { status: 'reading', holdingStatus: 'gone' }));
+  expect(result.current.library[0].avoidInfo).toBeUndefined();
+  expect(result.current.library[0].library).toEqual({ source: 'tpml', dueDate: null });
+});
+
 
 

@@ -29,6 +29,9 @@ export default function AppTabs() {
           <TabTrigger name="shelf" href="/shelf" asChild>
             <TabButton icon="📚">書架</TabButton>
           </TabTrigger>
+          <TabTrigger name="library" href="/library" asChild>
+            <TabButton icon="🏛">借還</TabButton>
+          </TabTrigger>
           <TabTrigger name="history" href="/history" asChild>
             <TabButton icon="📊">紀錄</TabButton>
           </TabTrigger>

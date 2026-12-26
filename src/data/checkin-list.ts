@@ -48,6 +48,7 @@ export function addCodeItem(
   raw: string,
   library: LibraryBook[],
   defaultHolding: HoldingStatus = 'owned',
+  defaultDueDate?: string | null,
 ): { items: CheckinItem[]; addedCode?: string } {
   const code = isbnKey(raw);
   if (!code) return { items };
@@ -95,6 +96,12 @@ export function addCodeItem(
           author: '',
           language: isJapaneseProductCode(code) ? 'ja' : 'zh',
           holdingStatus: defaultHolding,
+          library:
+            defaultHolding === 'library'
+              ? { source: 'tpml', dueDate: defaultDueDate ?? null }
+              : defaultHolding === 'owned'
+                ? { source: 'owned', dueDate: null }
+                : undefined,
           isbn: code,
         },
         times: 1,
@@ -132,6 +139,7 @@ export function addTitleItem(
   rawTitle: string,
   library: LibraryBook[],
   defaultHolding: HoldingStatus = 'owned',
+  defaultDueDate?: string | null,
 ): CheckinItem[] {
   const title = rawTitle.trim();
   if (!title) return items;
@@ -149,7 +157,18 @@ export function addTitleItem(
     {
       id: `manual:${newId()}`,
       status: 'manual',
-      book: { title, author: '', language: 'zh', holdingStatus: defaultHolding },
+      book: {
+        title,
+        author: '',
+        language: 'zh',
+        holdingStatus: defaultHolding,
+        library:
+          defaultHolding === 'library'
+            ? { source: 'tpml', dueDate: defaultDueDate ?? null }
+            : defaultHolding === 'owned'
+              ? { source: 'owned', dueDate: null }
+              : undefined,
+      },
       times: 1,
     },
     ...items,
