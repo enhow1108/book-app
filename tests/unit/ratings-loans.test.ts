@@ -10,7 +10,7 @@ import {
   ratingSlots,
   readBooksByAuthor,
 } from '@/data/book-meta';
-import { addDays, loanCutoffs, organizeTpmlLoans, renewDueDate } from '@/data/library-loans';
+import { addDays, loanCutoffs, organizeTpmlLoans, renewDueDate, resolveLoanCutoffs } from '@/data/library-loans';
 
 import { book, child } from './helpers';
 
@@ -122,5 +122,47 @@ describe('TPML library loan cutoffs and grouping', () => {
     expect(res.nextWeekRead.map((l) => l.book.id)).toEqual(['nr1']);
     expect(res.later.map((l) => l.book.id)).toEqual(['later1']);
     expect(res.missingDueDate.map((b) => b.id)).toEqual(['miss1']);
+    expect(res.isCustom).toBe(false);
+  });
+
+  test('supports custom first and second cutoff overrides and regroups loans accordingly', () => {
+    // Only first cutoff overridden -> second follows as first + 7 days.
+    expect(resolveLoanCutoffs('2026-12-27', { first: '2027-01-03' })).toEqual({
+      thisFriday: '2027-01-03',
+      nextFriday: '2027-01-10',
+      isCustom: true,
+    });
+    // Both overridden -> exact custom dates respected; inverted second clamps to first.
+    expect(resolveLoanCutoffs('2026-12-27', { first: '2027-01-03', second: '2027-01-12' })).toEqual({
+      thisFriday: '2027-01-03',
+      nextFriday: '2027-01-12',
+      isCustom: true,
+    });
+    expect(resolveLoanCutoffs('2026-12-27', { first: '2027-01-05', second: '2027-01-02' })).toEqual({
+      thisFriday: '2027-01-05',
+      nextFriday: '2027-01-05',
+      isCustom: true,
+    });
+
+    const library = [
+      book('b1', '週五到期', { library: { source: 'tpml', dueDate: '2027-01-01' } }),
+      book('b2', '週日到期', { library: { source: 'tpml', dueDate: '2027-01-03' } }),
+      book('b3', '下週三到期', { library: { source: 'tpml', dueDate: '2027-01-13' } }),
+    ];
+    // With default cutoffs (1/1, 1/8): b1 in thisWeek, b2 in nextWeek, b3 in later.
+    const def = organizeTpmlLoans(library, () => false, '2026-12-27');
+    expect(def.thisWeekUnread.map((l) => l.book.id)).toEqual(['b1']);
+    expect(def.nextWeekUnread.map((l) => l.book.id)).toEqual(['b2']);
+    expect(def.later.map((l) => l.book.id)).toEqual(['b3']);
+
+    // Customizing cutoffs to (1/3, 1/13) pulls b2 into Section 1 and b3 into Section 3.
+    const custom = organizeTpmlLoans(library, () => false, '2026-12-27', {
+      first: '2027-01-03',
+      second: '2027-01-13',
+    });
+    expect(custom.isCustom).toBe(true);
+    expect(custom.thisWeekUnread.map((l) => l.book.id)).toEqual(['b1', 'b2']);
+    expect(custom.nextWeekUnread.map((l) => l.book.id)).toEqual(['b3']);
+    expect(custom.later).toEqual([]);
   });
 });

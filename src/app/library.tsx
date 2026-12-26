@@ -27,13 +27,16 @@ function shortDay(day: string) {
 
 /**
  * Library borrow/return organizer for active TPML loans (`source === 'tpml' && dueDate !== null`).
- * Automatically computes this Friday & next Friday cutoffs from an adjustable reference date.
+ * Automatically computes this Friday & next Friday cutoffs from an adjustable reference date,
+ * and allows manually adjusting both cutoffs when needed.
  */
 export default function LibraryOrganizerScreen() {
   const theme = useTheme();
   const { children, library, allLogs, state, updateBook } = useStore();
   const [baseDate, setBaseDate] = useState(() => toDayKey(new Date()));
-  const [adjustingBase, setAdjustingBase] = useState(false);
+  const [customFirstCutoff, setCustomFirstCutoff] = useState<string>();
+  const [customSecondCutoff, setCustomSecondCutoff] = useState<string>();
+  const [adjustingDates, setAdjustingDates] = useState(false);
   const [showNextWeekRead, setShowNextWeekRead] = useState(false);
   const [showLater, setShowLater] = useState(false);
   const [showMissingDue, setShowMissingDue] = useState(false);
@@ -47,9 +50,30 @@ export default function LibraryOrganizerScreen() {
   }, [state.shelf]);
 
   const buckets = useMemo(
-    () => organizeTpmlLoans(library, (id) => stats.has(id) || finishedIds.has(id), baseDate),
-    [library, stats, finishedIds, baseDate],
+    () =>
+      organizeTpmlLoans(library, (id) => stats.has(id) || finishedIds.has(id), baseDate, {
+        first: customFirstCutoff,
+        second: customSecondCutoff,
+      }),
+    [library, stats, finishedIds, baseDate, customFirstCutoff, customSecondCutoff],
   );
+
+  function onChangeFirstCutoff(next: string) {
+    setCustomFirstCutoff(next);
+    // If the second cutoff was manually set earlier than the new first cutoff, let it follow as +7 days.
+    if (customSecondCutoff && next > customSecondCutoff) {
+      setCustomSecondCutoff(undefined);
+    }
+  }
+
+  function onChangeSecondCutoff(next: string) {
+    setCustomSecondCutoff(next < buckets.thisFriday ? buckets.thisFriday : next);
+  }
+
+  function resetCutoffs() {
+    setCustomFirstCutoff(undefined);
+    setCustomSecondCutoff(undefined);
+  }
 
   const activeTotal =
     buckets.thisWeekUnread.length +
@@ -86,9 +110,9 @@ export default function LibraryOrganizerScreen() {
           <View style={styles.header}>
             <ThemedText type="subtitle">圖書館借還書整理</ThemedText>
             <Button
-              title={adjustingBase ? '收起基準日' : '調整基準日'}
-              selected={adjustingBase}
-              onPress={() => setAdjustingBase((v) => !v)}
+              title={adjustingDates ? '收起調整' : '調整基準日與切點'}
+              selected={adjustingDates}
+              onPress={() => setAdjustingDates((v) => !v)}
             />
           </View>
 
@@ -97,9 +121,48 @@ export default function LibraryOrganizerScreen() {
               基準日：{baseDate}（{WEEKDAYS[new Date(`${baseDate}T00:00:00`).getDay()]}） · 北市圖借閱中 {activeTotal} 本
             </ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
-              {`下週五切點：${shortDay(buckets.thisFriday)} · 下下週五切點：${shortDay(buckets.nextFriday)}`}
+              {`本週切點：${shortDay(buckets.thisFriday)} · 下週切點：${shortDay(buckets.nextFriday)}${
+                buckets.isCustom ? '（自訂）' : ''
+              }`}
             </ThemedText>
-            {adjustingBase ? <DayPicker allowFuture day={baseDate} onChange={setBaseDate} /> : null}
+            {adjustingDates ? (
+              <View style={styles.adjustPanel}>
+                <View testID="base-date-picker" style={[styles.adjustBlock, { borderTopColor: theme.border }]}>
+                  <ThemedText type="smallBold">基準日</ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    用於判斷逾期與計算預設週五切點
+                  </ThemedText>
+                  <DayPicker allowFuture day={baseDate} onChange={setBaseDate} />
+                </View>
+
+                <View testID="first-cutoff-picker" style={[styles.adjustBlock, { borderTopColor: theme.border }]}>
+                  <ThemedText type="smallBold">本週切點（第 1、2 區截止日）</ThemedText>
+                  <DayPicker
+                    allowFuture
+                    showToday={false}
+                    day={buckets.thisFriday}
+                    onChange={onChangeFirstCutoff}
+                  />
+                </View>
+
+                <View testID="second-cutoff-picker" style={[styles.adjustBlock, { borderTopColor: theme.border }]}>
+                  <ThemedText type="smallBold">下週切點（第 3 區截止日）</ThemedText>
+                  <DayPicker
+                    allowFuture
+                    showToday={false}
+                    minDay={buckets.thisFriday}
+                    day={buckets.nextFriday}
+                    onChange={onChangeSecondCutoff}
+                  />
+                </View>
+
+                {buckets.isCustom ? (
+                  <View style={styles.actions}>
+                    <Button title="恢復預設週五切點" onPress={resetCutoffs} />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
           </ThemedView>
 
           {activeTotal === 0 ? (
@@ -382,6 +445,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.two,
+  },
+  adjustPanel: {
+    gap: Spacing.two,
+    marginTop: Spacing.one,
+  },
+  adjustBlock: {
+    borderTopWidth: 1,
+    paddingTop: Spacing.two,
+    gap: Spacing.one,
   },
   collapsedBlock: {
     gap: Spacing.two,

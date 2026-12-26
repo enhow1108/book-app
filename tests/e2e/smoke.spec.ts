@@ -780,6 +780,34 @@ test('ratings, avoid status, clickable author read-list, and TPML library borrow
   // Return Winnie Flies Again -> clears dueDate and removes it from Section 2.
   await button(page, '已歸還').click();
   await expect(shown(page, '本週沒有已讀待還的書。').first()).toBeVisible();
+
+  // Adjust both base date and cutoffs: pushing 第 1 切點 forward 3 days pulls 下週未讀繪本 into Section 1.
+  await button(page, '調整基準日與切點').click();
+  const basePicker = page.getByTestId('base-date-picker');
+  const firstCutoffPicker = page.getByTestId('first-cutoff-picker');
+  const secondCutoffPicker = page.getByTestId('second-cutoff-picker');
+  await expect(basePicker).toBeVisible();
+  await expect(firstCutoffPicker).toBeVisible();
+  await expect(secondCutoffPicker).toBeVisible();
+
+  // Adjust base date forward 1 day and back to today.
+  await basePicker.getByText('後一天 ›', { exact: true }).click();
+  await expect(basePicker.getByText('回到今天', { exact: true })).toBeVisible();
+  await basePicker.getByText('回到今天', { exact: true }).click();
+
+  // Push first cutoff forward 3 days -> 下週未讀繪本 (due thisFriday + 3) moves into Section 1!
+  for (let i = 0; i < 3; i++) {
+    await firstCutoffPicker.getByText('後一天 ›', { exact: true }).click();
+  }
+  await expect(page.getByText('（自訂）').filter({ visible: true }).first()).toBeVisible();
+  await expect(button(page, '恢復預設週五切點')).toBeVisible();
+  // Section 1 now contains 下週未讀繪本, so Section 1's 續借 (+30天) button is visible again!
+  await expect(button(page, '續借 (+30天)')).toBeVisible();
+
+  // Adjust second cutoff forward 1 day, then reset cutoffs back to default Friday cutoffs.
+  await secondCutoffPicker.getByText('後一天 ›', { exact: true }).click();
+  await button(page, '恢復預設週五切點').click();
+  await expect(shown(page, '本週沒有未讀的到期書。').first()).toBeVisible();
 });
 
 

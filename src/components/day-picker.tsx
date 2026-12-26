@@ -32,17 +32,22 @@ export function DayPicker({
   day,
   onChange,
   allowFuture = false,
+  minDay,
+  showToday = true,
 }: {
   day: string;
   onChange: (day: string) => void;
   allowFuture?: boolean;
+  minDay?: string;
+  showToday?: boolean;
 }) {
   const today = toDayKey(new Date());
   const [open, setOpen] = useState(false);
+  const canStepBack = !minDay || day > minDay;
   return (
     <View style={styles.picker}>
       <View style={styles.row}>
-        <Button title="‹ 前一天" onPress={() => onChange(shiftDay(day, -1))} />
+        <Button title="‹ 前一天" onPress={() => onChange(shiftDay(day, -1))} disabled={!canStepBack} />
         <Pressable onPress={() => setOpen(!open)} accessibilityRole="button">
           <ThemedText type="smallBold" style={styles.label}>
             {dayLabel(day)}
@@ -50,12 +55,13 @@ export function DayPicker({
         </Pressable>
         <Button title="後一天 ›" onPress={() => onChange(shiftDay(day, 1))} disabled={!allowFuture && day >= today} />
         <Button title="📅 選日期" selected={open} onPress={() => setOpen(!open)} />
-        {day !== today ? <Button title="回到今天" onPress={() => onChange(today)} /> : null}
+        {showToday && day !== today ? <Button title="回到今天" onPress={() => onChange(today)} /> : null}
       </View>
       {open ? (
         <MonthPicker
           day={day}
           allowFuture={allowFuture}
+          minDay={minDay}
           onPick={(picked) => {
             onChange(picked);
             setOpen(false);
@@ -70,10 +76,12 @@ export function DayPicker({
 function MonthPicker({
   day,
   allowFuture,
+  minDay,
   onPick,
 }: {
   day: string;
   allowFuture: boolean;
+  minDay?: string;
   onPick: (day: string) => void;
 }) {
   const theme = useTheme();
@@ -88,6 +96,7 @@ function MonthPicker({
   ];
   const step = (months: number) => setMonth(toDayKey(new Date(y, m - 1 + months, 1)).slice(0, 7));
   const canGoOn = (months: number) => allowFuture || toDayKey(new Date(y, m - 1 + months, 1)) <= today;
+  const isDisabledDay = (d: string) => (!allowFuture && d > today) || Boolean(minDay && d < minDay);
   return (
     <View style={styles.month}>
       <View style={styles.row}>
@@ -109,7 +118,7 @@ function MonthPicker({
           d ? (
             <Pressable
               key={d}
-              disabled={!allowFuture && d > today}
+              disabled={isDisabledDay(d)}
               onPress={() => onPick(d)}
               accessibilityRole="button"
               accessibilityLabel={`選 ${Number(d.slice(5, 7))} 月 ${Number(d.slice(8))} 日`}
@@ -117,7 +126,7 @@ function MonthPicker({
                 styles.cell,
                 styles.dayCell,
                 d === day && { backgroundColor: theme.backgroundSelected },
-                !allowFuture && d > today && styles.future,
+                isDisabledDay(d) && styles.future,
               ]}>
               <ThemedText type={d === day || d === today ? 'smallBold' : 'small'}>{Number(d.slice(8))}</ThemedText>
             </Pressable>

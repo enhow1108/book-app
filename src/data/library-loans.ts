@@ -1,3 +1,4 @@
+import { isValidDayKey } from './book-meta';
 import { toDayKey } from './dates';
 import { byTitle } from './search';
 import type { LibraryBook } from './types';
@@ -11,7 +12,7 @@ export function addDays(day: string, delta: number): string {
 }
 
 /**
- * Computes the two Friday cutoff dates from `baseDate` (YYYY-MM-DD):
+ * Computes the default two Friday cutoff dates from `baseDate` (YYYY-MM-DD):
  * - `thisFriday`: upcoming Friday (or `baseDate` itself when organizing on Friday)
  * - `nextFriday`: the Friday 7 days after `thisFriday`
  */
@@ -22,6 +23,30 @@ export function loanCutoffs(baseDate: string): { thisFriday: string; nextFriday:
   const thisFriday = addDays(baseDate, daysUntilFriday);
   const nextFriday = addDays(thisFriday, 7);
   return { thisFriday, nextFriday };
+}
+
+export type LoanCutoffOverrides = {
+  /** Optional custom first cutoff date (YYYY-MM-DD) for "本週必還". */
+  first?: string | null;
+  /** Optional custom second cutoff date (YYYY-MM-DD) for "下週到期". */
+  second?: string | null;
+};
+
+/**
+ * Resolves effective first/second cutoffs from `baseDate` plus optional user overrides.
+ * When only `first` is overridden, `second` automatically follows as `first + 7` days.
+ */
+export function resolveLoanCutoffs(
+  baseDate: string,
+  overrides?: LoanCutoffOverrides,
+): { thisFriday: string; nextFriday: string; isCustom: boolean } {
+  const defaults = loanCutoffs(baseDate);
+  const first = overrides?.first && isValidDayKey(overrides.first) ? overrides.first : defaults.thisFriday;
+  const fallbackSecond = addDays(first, 7);
+  let second = overrides?.second && isValidDayKey(overrides.second) ? overrides.second : fallbackSecond;
+  if (second < first) second = first;
+  const isCustom = first !== defaults.thisFriday || second !== defaults.nextFriday;
+  return { thisFriday: first, nextFriday: second, isCustom };
 }
 
 export type ActiveLoan = {
@@ -35,15 +60,16 @@ export type LoanOrganizerBuckets = {
   baseDate: string;
   thisFriday: string;
   nextFriday: string;
-  /** Section 1: due on/before thisFriday, unread (urgent red). */
+  isCustom: boolean;
+  /** Section 1: due on/before first cutoff, unread (urgent red). */
   thisWeekUnread: ActiveLoan[];
-  /** Section 2: due on/before thisFriday, read (pack to return; ❤️ love highlighted). */
+  /** Section 2: due on/before first cutoff, read (pack to return; ❤️ love highlighted). */
   thisWeekRead: ActiveLoan[];
-  /** Section 3: due after thisFriday through nextFriday, unread (pull out to read next). */
+  /** Section 3: due after first cutoff through second cutoff, unread (pull out to read next). */
   nextWeekUnread: ActiveLoan[];
-  /** Auto-collapsed read books due in the nextFriday window. */
+  /** Auto-collapsed read books due in the second cutoff window. */
   nextWeekRead: ActiveLoan[];
-  /** Active TPML loans due after nextFriday (e.g. renewed +30 days). */
+  /** Active TPML loans due after second cutoff (e.g. renewed +30 days). */
   later: ActiveLoan[];
   /** Books marked holdingStatus === 'library' that do not have a dueDate filled in yet. */
   missingDueDate: LibraryBook[];
@@ -54,14 +80,15 @@ const byDueThenTitle = (a: ActiveLoan, b: ActiveLoan) =>
 
 /**
  * Groups active TPML borrowed books (`library.source === 'tpml' && library.dueDate !== null`)
- * around the `thisFriday` and `nextFriday` cutoffs computed from `baseDate`.
+ * around the first and second cutoffs computed from `baseDate` (with optional user overrides).
  */
 export function organizeTpmlLoans(
   library: readonly LibraryBook[],
   isRead: (bookId: string) => boolean,
   baseDate: string,
+  cutoffs?: LoanCutoffOverrides,
 ): LoanOrganizerBuckets {
-  const { thisFriday, nextFriday } = loanCutoffs(baseDate);
+  const { thisFriday, nextFriday, isCustom } = resolveLoanCutoffs(baseDate, cutoffs);
   const thisWeekUnread: ActiveLoan[] = [];
   const thisWeekRead: ActiveLoan[] = [];
   const nextWeekUnread: ActiveLoan[] = [];
@@ -100,6 +127,7 @@ export function organizeTpmlLoans(
     baseDate,
     thisFriday,
     nextFriday,
+    isCustom,
     thisWeekUnread,
     thisWeekRead,
     nextWeekUnread,
