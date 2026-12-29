@@ -9,12 +9,20 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { bookAuthors, hasLoveRating, lovedByNames } from '@/data/book-meta';
+import { childColor } from '@/data/child-colors';
 import { toDayKey } from '@/data/dates';
 import { bookStats } from '@/data/history';
-import { organizeTpmlLoans, renewDueDate, type ActiveLoan } from '@/data/library-loans';
+import {
+  organizeTpmlLoans,
+  renewDueDate,
+  unreadChildrenByBook,
+  type ActiveLoan,
+  type UnreadChild,
+} from '@/data/library-loans';
 import { useStore } from '@/data/store';
 import { formatSeries } from '@/data/topics';
 import type { LibraryBook } from '@/data/types';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
 
 const WEEKDAYS = '日一二三四五六';
@@ -23,6 +31,56 @@ function shortDay(day: string) {
   const [y, m, d] = day.split('-').map(Number);
   const w = WEEKDAYS[new Date(y, m - 1, d).getDay()];
   return `${m}/${d}（${w}）`;
+}
+
+function unreadSummaryText(loan: ActiveLoan, totalChildren: number) {
+  if (loan.isRead) return '已讀';
+  if (totalChildren <= 1 || loan.unreadChildren.length === 0) return '未讀';
+  if (loan.unreadChildren.length === totalChildren) return '都未讀';
+  return loan.unreadChildren.map((c) => `${c.name}未讀`).join('、');
+}
+
+/** Compact Option A badge showing which children have not read this book yet. */
+function UnreadBadges({
+  unreadChildren,
+  totalChildren,
+  allChildren,
+}: {
+  unreadChildren: readonly UnreadChild[];
+  totalChildren: number;
+  allChildren: { id: string; color?: string }[];
+}) {
+  const theme = useTheme();
+  const scheme = useColorScheme();
+  if (totalChildren <= 1 || unreadChildren.length === 0) return null;
+
+  if (unreadChildren.length === totalChildren) {
+    return (
+      <View style={styles.badgeRow}>
+        <ThemedView type="backgroundElement" style={[styles.unreadPill, { borderColor: theme.border }]}>
+          <ThemedText type="small" themeColor="textSecondary">
+            都未讀
+          </ThemedText>
+        </ThemedView>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.badgeRow}>
+      {unreadChildren.map((c) => {
+        const tint = childColor(allChildren, c.id);
+        const bg = tint ? (scheme === 'dark' ? tint.dark : tint.light) : theme.backgroundSelected;
+        return (
+          <View key={c.id} style={[styles.unreadPill, { backgroundColor: bg, borderColor: theme.borderSelected }]}>
+            <ThemedText type="smallBold" themeColor="textSelected">
+              {c.name}未讀
+            </ThemedText>
+          </View>
+        );
+      })}
+    </View>
+  );
 }
 
 /**
@@ -48,14 +106,24 @@ export default function LibraryOrganizerScreen() {
     for (const e of state.shelf) if (e.status === 'done') set.add(e.bookId);
     return set;
   }, [state.shelf]);
+  const unreadOf = useMemo(
+    () => (children.length > 0 ? unreadChildrenByBook(children, allLogs, state.shelf) : undefined),
+    [children, allLogs, state.shelf],
+  );
 
   const buckets = useMemo(
     () =>
-      organizeTpmlLoans(library, (id) => stats.has(id) || finishedIds.has(id), baseDate, {
-        first: customFirstCutoff,
-        second: customSecondCutoff,
-      }),
-    [library, stats, finishedIds, baseDate, customFirstCutoff, customSecondCutoff],
+      organizeTpmlLoans(
+        library,
+        (id) => stats.has(id) || finishedIds.has(id),
+        baseDate,
+        {
+          first: customFirstCutoff,
+          second: customSecondCutoff,
+        },
+        unreadOf,
+      ),
+    [library, stats, finishedIds, baseDate, customFirstCutoff, customSecondCutoff, unreadOf],
   );
 
   function onChangeFirstCutoff(next: string) {
@@ -117,14 +185,23 @@ export default function LibraryOrganizerScreen() {
           </View>
 
           <ThemedView type="backgroundElement" style={[styles.card, { borderColor: theme.border }]}>
-            <ThemedText type="smallBold">
-              基準日：{baseDate}（{WEEKDAYS[new Date(`${baseDate}T00:00:00`).getDay()]}） · 北市圖借閱中 {activeTotal} 本
-            </ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">
-              {`本週切點：${shortDay(buckets.thisFriday)} · 下週切點：${shortDay(buckets.nextFriday)}${
-                buckets.isCustom ? '（自訂）' : ''
-              }`}
-            </ThemedText>
+            <View style={styles.summaryRow}>
+              <ThemedText type="smallBold">
+                基準日：{baseDate}（{WEEKDAYS[new Date(`${baseDate}T00:00:00`).getDay()]}）
+              </ThemedText>
+              <ThemedText type="smallBold" themeColor="textSecondary">
+                北市圖借閱中 {activeTotal} 本
+              </ThemedText>
+            </View>
+            <View style={styles.summaryRow}>
+              <ThemedText type="small" themeColor="textSecondary">
+                本週切點：{shortDay(buckets.thisFriday)}
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                下週切點：{shortDay(buckets.nextFriday)}
+                {buckets.isCustom ? '（自訂）' : ''}
+              </ThemedText>
+            </View>
             {adjustingDates ? (
               <View style={styles.adjustPanel}>
                 <View testID="base-date-picker" style={[styles.adjustBlock, { borderTopColor: theme.border }]}>
@@ -178,10 +255,10 @@ export default function LibraryOrganizerScreen() {
             type="dangerBackground"
             style={[styles.sectionCard, { borderColor: theme.dangerBorder }]}>
             <View style={styles.sectionHeader}>
-              <ThemedText type="smallBold" themeColor="danger">
-                1. 本週必還 — 未讀（{shortDay(buckets.thisFriday)} 前到期）
+              <ThemedText type="smallBold" themeColor="danger" style={styles.sectionTitle}>
+                1. 本週必還 — 未讀
               </ThemedText>
-              <ThemedText type="smallBold" themeColor="danger">
+              <ThemedText type="smallBold" themeColor="danger" style={styles.sectionCount}>
                 {buckets.thisWeekUnread.length} 本
               </ThemedText>
             </View>
@@ -201,7 +278,7 @@ export default function LibraryOrganizerScreen() {
                         {loan.book.title}
                       </ThemedText>
                       {loan.overdue ? (
-                        <ThemedText type="smallBold" themeColor="danger">
+                        <ThemedText type="smallBold" themeColor="danger" style={styles.sectionCount}>
                           已逾期
                         </ThemedText>
                       ) : null}
@@ -209,6 +286,11 @@ export default function LibraryOrganizerScreen() {
                     <ThemedText type="small" themeColor="textSecondary">
                       {subtitleOf(loan)}
                     </ThemedText>
+                    <UnreadBadges
+                      unreadChildren={loan.unreadChildren}
+                      totalChildren={children.length}
+                      allChildren={children}
+                    />
                   </Pressable>
                   <View style={styles.actions}>
                     <Button title="續借 (+30天)" onPress={() => onRenew(loan.book)} />
@@ -222,15 +304,15 @@ export default function LibraryOrganizerScreen() {
           {/* Section 2: This week due — READ (confirm return, highlight ❤️ love) */}
           <ThemedView type="backgroundElement" style={[styles.sectionCard, { borderColor: theme.border }]}>
             <View style={styles.sectionHeader}>
-              <ThemedText type="smallBold">
-                2. 本週必還 — 已讀（{shortDay(buckets.thisFriday)} 前到期）
+              <ThemedText type="smallBold" style={styles.sectionTitle}>
+                2. 本週必還 — 已讀
               </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
+              <ThemedText type="small" themeColor="textSecondary" style={styles.sectionCount}>
                 {buckets.thisWeekRead.length} 本
               </ThemedText>
             </View>
             <ThemedText type="small" themeColor="textSecondary">
-              確認打包還書；若有孩子評為 ❤️ 超愛會高亮提醒追同系列或同作者。
+              所有孩子皆已讀；若有 ❤️ 超愛會高亮提醒追同系列或同作者。
             </ThemedText>
             {buckets.thisWeekRead.length === 0 ? (
               <ThemedText type="small" themeColor="textSecondary">
@@ -274,10 +356,10 @@ export default function LibraryOrganizerScreen() {
           {/* Section 3: Next week due — UNREAD (read books auto-collapsed) */}
           <ThemedView type="backgroundElement" style={[styles.sectionCard, { borderColor: theme.border }]}>
             <View style={styles.sectionHeader}>
-              <ThemedText type="smallBold">
-                3. 下週到期 — 未讀（{shortDay(buckets.thisFriday)} ～ {shortDay(buckets.nextFriday)}）
+              <ThemedText type="smallBold" style={styles.sectionTitle}>
+                3. 下週到期 — 未讀
               </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
+              <ThemedText type="small" themeColor="textSecondary" style={styles.sectionCount}>
                 {buckets.nextWeekUnread.length} 本
               </ThemedText>
             </View>
@@ -298,6 +380,11 @@ export default function LibraryOrganizerScreen() {
                     <ThemedText type="small" themeColor="textSecondary">
                       {subtitleOf(loan)}
                     </ThemedText>
+                    <UnreadBadges
+                      unreadChildren={loan.unreadChildren}
+                      totalChildren={children.length}
+                      allChildren={children}
+                    />
                   </ThemedView>
                 </Pressable>
               ))
@@ -350,7 +437,7 @@ export default function LibraryOrganizerScreen() {
                       <Pressable onPress={() => setOpenBookId(loan.book.id)} style={styles.grow}>
                         <ThemedText type="smallBold">{loan.book.title}</ThemedText>
                         <ThemedText type="small" themeColor="textSecondary">
-                          {subtitleOf(loan)} · {loan.isRead ? '已讀' : '未讀'}
+                          {subtitleOf(loan)} · {unreadSummaryText(loan, children.length)}
                         </ThemedText>
                       </Pressable>
                       <View style={styles.actions}>
@@ -428,6 +515,31 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: Spacing.two,
+  },
+  sectionTitle: {
+    flex: 1,
+    minWidth: 0,
+  },
+  sectionCount: {
+    flexShrink: 0,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: Spacing.three,
+    rowGap: Spacing.one,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.one,
+    marginTop: Spacing.one,
+  },
+  unreadPill: {
+    paddingHorizontal: Spacing.two,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   bookCard: {
     padding: Spacing.two,

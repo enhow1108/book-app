@@ -723,8 +723,15 @@ test('ratings, avoid status, clickable author read-list, and TPML library borrow
   await button(page, '加入全家書架').click();
   await button(page, '收起').click();
 
-  // Check in reads for Winnie Flies Again & 下週已讀繪本.
+  // Check in reads:
+  // - 下週未讀繪本 read by 心譯 only -> still counts as unread (瀚瀚未讀)!
+  // - Winnie Flies Again & 下週已讀繪本 read by BOTH 心譯 and 瀚瀚 -> count as read!
   await tab(page, '打卡');
+  await page.getByPlaceholder('ISBN、條碼或書名').filter({ visible: true }).first().fill('下週未讀繪本');
+  await button(page, '加入').click();
+  await button(page, '打卡').click();
+
+  await button(page, '🐛 瀚瀚').click();
   await page.getByPlaceholder('ISBN、條碼或書名').filter({ visible: true }).first().fill('Winnie Flies Again');
   await button(page, '加入').click();
   await page.getByPlaceholder('ISBN、條碼或書名').filter({ visible: true }).first().fill('下週已讀繪本');
@@ -760,13 +767,18 @@ test('ratings, avoid status, clickable author read-list, and TPML library borrow
   await expect(shown(page, '避雷設定')).toHaveCount(0);
   await button(page, '關閉').click();
 
-  // Open new 借還 tab -> verify all 3 sections, ❤️ highlight, renew +30d, return, and collapsed read section.
+  // Open new 借還 tab -> verify clean dateless headers, Option A unread badges, ❤️ highlight, renew +30d, return, and collapsed read section.
   await tab(page, '借還');
   await expect(shown(page, '圖書館借還書整理').first()).toBeVisible();
+  await expect(shown(page, '1. 本週必還 — 未讀').first()).toBeVisible();
+  await expect(shown(page, '2. 本週必還 — 已讀').first()).toBeVisible();
+  await expect(shown(page, '3. 下週到期 — 未讀').first()).toBeVisible();
   await expect(shown(page, 'Winnie in Winter').first()).toBeVisible();
+  await expect(shown(page, '都未讀').first()).toBeVisible();
   await expect(shown(page, '❤️ Winnie Flies Again').first()).toBeVisible();
   await expect(shown(page, '❤️ 心譯超愛 · 值得追同系列或同作者').first()).toBeVisible();
   await expect(shown(page, '下週未讀繪本').first()).toBeVisible();
+  await expect(shown(page, '瀚瀚未讀').first()).toBeVisible();
   // Next-week read book is auto-collapsed by default.
   await expect(shown(page, '下週已讀繪本')).toHaveCount(0);
   await button(page, '已讀自動折疊（1 本）').click();

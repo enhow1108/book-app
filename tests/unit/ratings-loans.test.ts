@@ -10,7 +10,14 @@ import {
   ratingSlots,
   readBooksByAuthor,
 } from '@/data/book-meta';
-import { addDays, loanCutoffs, organizeTpmlLoans, renewDueDate, resolveLoanCutoffs } from '@/data/library-loans';
+import {
+  addDays,
+  loanCutoffs,
+  organizeTpmlLoans,
+  renewDueDate,
+  resolveLoanCutoffs,
+  unreadChildrenByBook,
+} from '@/data/library-loans';
 
 import { book, child } from './helpers';
 
@@ -164,5 +171,32 @@ describe('TPML library loan cutoffs and grouping', () => {
     expect(custom.thisWeekUnread.map((l) => l.book.id)).toEqual(['b1', 'b2']);
     expect(custom.nextWeekUnread.map((l) => l.book.id)).toEqual(['b3']);
     expect(custom.later).toEqual([]);
+  });
+
+  test('requires ALL children to have read a book and reports which children have not read it yet', () => {
+    const kids = [child('c1', '心譯'), child('c2', '瀚瀚')];
+    const library = [
+      book('none', '都沒看', { library: { source: 'tpml', dueDate: '2027-01-01' } }),
+      book('only1', '只看過一人', { library: { source: 'tpml', dueDate: '2027-01-01' } }),
+      book('both', '兩人都看過', { library: { source: 'tpml', dueDate: '2027-01-01' } }),
+      book('shelfDone', '一人打卡一人讀完', { library: { source: 'tpml', dueDate: '2027-01-05' } }),
+    ];
+    const logs = [
+      { childId: 'c1', bookId: 'only1' },
+      { childId: 'c1', bookId: 'both' },
+      { childId: 'c2', bookId: 'both' },
+      { childId: 'c1', bookId: 'shelfDone' },
+    ];
+    const shelf = [{ childId: 'c2', bookId: 'shelfDone', status: 'done' }];
+
+    const unreadOf = unreadChildrenByBook(kids, logs, shelf);
+    const res = organizeTpmlLoans(library, () => false, '2026-12-27', undefined, unreadOf);
+
+    expect(res.thisWeekUnread.map((l) => [l.book.id, l.unreadChildren.map((c) => c.name)])).toEqual([
+      ['only1', ['瀚瀚']],
+      ['none', ['心譯', '瀚瀚']],
+    ]);
+    expect(res.thisWeekRead.map((l) => [l.book.id, l.unreadChildren])).toEqual([['both', []]]);
+    expect(res.nextWeekRead.map((l) => l.book.id)).toEqual(['shelfDone']);
   });
 });

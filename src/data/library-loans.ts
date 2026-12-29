@@ -49,11 +49,49 @@ export function resolveLoanCutoffs(
   return { thisFriday: first, nextFriday: second, isCustom };
 }
 
+export type UnreadChild = {
+  id: string;
+  name: string;
+  avatar: string;
+};
+
+/**
+ * Builds a lookup returning which children have NOT read a book yet.
+ * A child counts as having read a book if they have at least one reading log for it
+ * OR marked its shelf status as 'done'.
+ */
+export function unreadChildrenByBook(
+  children: readonly UnreadChild[],
+  logs: readonly { childId: string; bookId: string }[],
+  shelf: readonly { childId: string; bookId: string; status?: string }[],
+): (bookId: string) => UnreadChild[] {
+  const readByBook = new Map<string, Set<string>>();
+  const mark = (bookId: string, childId: string) => {
+    let set = readByBook.get(bookId);
+    if (!set) {
+      set = new Set<string>();
+      readByBook.set(bookId, set);
+    }
+    set.add(childId);
+  };
+  for (const l of logs) mark(l.bookId, l.childId);
+  for (const s of shelf) if (s.status === 'done') mark(s.bookId, s.childId);
+
+  return (bookId: string) => {
+    if (!children.length) return [];
+    const readers = readByBook.get(bookId);
+    if (!readers) return [...children];
+    return children.filter((c) => !readers.has(c.id));
+  };
+}
+
 export type ActiveLoan = {
   book: LibraryBook;
   dueDate: string;
   isRead: boolean;
   overdue: boolean;
+  /** Children who have not read this book yet (empty when all children have read it). */
+  unreadChildren: UnreadChild[];
 };
 
 export type LoanOrganizerBuckets = {
@@ -63,7 +101,7 @@ export type LoanOrganizerBuckets = {
   isCustom: boolean;
   /** Section 1: due on/before first cutoff, unread (urgent red). */
   thisWeekUnread: ActiveLoan[];
-  /** Section 2: due on/before first cutoff, read (pack to return; ❤️ love highlighted). */
+  /** Section 2: due on/before first cutoff, read by all children (pack to return; ❤️ love highlighted). */
   thisWeekRead: ActiveLoan[];
   /** Section 3: due after first cutoff through second cutoff, unread (pull out to read next). */
   nextWeekUnread: ActiveLoan[];
@@ -81,12 +119,14 @@ const byDueThenTitle = (a: ActiveLoan, b: ActiveLoan) =>
 /**
  * Groups active TPML borrowed books (`library.source === 'tpml' && library.dueDate !== null`)
  * around the first and second cutoffs computed from `baseDate` (with optional user overrides).
+ * When `unreadOf` is supplied, a book counts as read only when every child has read it (`unreadChildren.length === 0`).
  */
 export function organizeTpmlLoans(
   library: readonly LibraryBook[],
   isRead: (bookId: string) => boolean,
   baseDate: string,
   cutoffs?: LoanCutoffOverrides,
+  unreadOf?: (bookId: string) => UnreadChild[],
 ): LoanOrganizerBuckets {
   const { thisFriday, nextFriday, isCustom } = resolveLoanCutoffs(baseDate, cutoffs);
   const thisWeekUnread: ActiveLoan[] = [];
@@ -100,8 +140,9 @@ export function organizeTpmlLoans(
     const isTpml = book.library?.source === 'tpml';
     const dueDate = book.library?.dueDate;
     if (isTpml && dueDate) {
-      const read = isRead(book.id);
-      const item: ActiveLoan = { book, dueDate, isRead: read, overdue: dueDate < baseDate };
+      const unreadChildren = unreadOf ? unreadOf(book.id) : [];
+      const read = unreadOf ? unreadChildren.length === 0 : isRead(book.id);
+      const item: ActiveLoan = { book, dueDate, isRead: read, overdue: dueDate < baseDate, unreadChildren };
       if (dueDate <= thisFriday) {
         if (read) thisWeekRead.push(item);
         else thisWeekUnread.push(item);
