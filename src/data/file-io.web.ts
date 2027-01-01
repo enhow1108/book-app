@@ -2,10 +2,17 @@ import * as DocumentPicker from 'expo-document-picker';
 
 import type { ImportFile } from './importer';
 
-export type FileKind = 'csv' | 'json';
+export type FileKind = 'csv' | 'json' | 'catalog';
 
-const PICK_TYPES: Record<FileKind, string[]> = { csv: ['.csv', 'text/csv'], json: ['.json', 'application/json'] };
-const MIME: Record<FileKind, string> = { csv: 'text/csv;charset=utf-8', json: 'application/json;charset=utf-8' };
+const PICK_TYPES: Record<FileKind, string[]> = {
+  csv: ['.csv', 'text/csv'],
+  json: ['.json', 'application/json'],
+  catalog: ['.csv', '.json', 'text/csv', 'application/json'],
+};
+const MIME: Record<'csv' | 'json', string> = {
+  csv: 'text/csv;charset=utf-8',
+  json: 'application/json;charset=utf-8',
+};
 
 /** Lets the parent pick one or more files of the given kind and returns their text. Must be called straight from a button press. */
 export async function pickFiles(kind: FileKind, multiple = true): Promise<ImportFile[]> {
@@ -20,7 +27,7 @@ export async function pickFiles(kind: FileKind, multiple = true): Promise<Import
  * Opens the share sheet where the browser can share files (phones, Safari), so the file can go straight to
  * Google Drive or Files; elsewhere downloads it. Must be called straight from a button press.
  */
-export async function saveFile(name: string, text: string, kind: FileKind): Promise<void> {
+export async function saveFile(name: string, text: string, kind: 'csv' | 'json'): Promise<void> {
   const blob = new Blob([text], { type: MIME[kind] });
   const file = new File([blob], name, { type: MIME[kind].split(';')[0] });
   if (navigator.canShare?.({ files: [file] })) {

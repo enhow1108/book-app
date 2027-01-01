@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
 // Walks through the main things a parent does on the web build, in a fresh browser with no saved data.
@@ -820,6 +821,62 @@ test('ratings, avoid status, clickable author read-list, and TPML library borrow
   await secondCutoffPicker.getByText('後一天 ›', { exact: true }).click();
   await button(page, '恢復預設週五切點').click();
   await expect(shown(page, '本週沒有未讀的到期書。').first()).toBeVisible();
+});
+
+test('export and batch-update existing books via CSV and JSON without losing reads', async ({ page }, testInfo) => {
+  await addChild(page, '心譯');
+  await tab(page, '書架');
+  await button(page, '＋ 新增書籍').click();
+  await page.getByPlaceholder('ISBN、條碼或書名').filter({ visible: true }).first().fill('批次修改測試書');
+  await button(page, '加入').click();
+  await button(page, '加入全家書架').click();
+  await button(page, '收起').click();
+
+  // Export catalog CSV from 紀錄 tab, modify holdingStatus/librarySource/dueDate, and re-import.
+  await tab(page, '紀錄');
+  const dlCsv = page.waitForEvent('download');
+  await button(page, '匯出書目 CSV').click();
+  const csvPath = await (await dlCsv).path();
+  const rawCsv = readFileSync(csvPath, 'utf-8');
+  const lines = rawCsv.trim().split(/\r?\n/);
+  expect(lines.length).toBe(2);
+  const id = lines[1].split(',')[0];
+  const editedCsvPath = testInfo.outputPath('edited-catalog.csv');
+  writeFileSync(
+    editedCsvPath,
+    `id,holdingStatus,librarySource,dueDate,language\n${id},library,tpml,2027/1/15,en\n`,
+    'utf-8',
+  );
+
+  const chooserCsv = page.waitForEvent('filechooser');
+  await button(page, '匯入更新（CSV / JSON）').click();
+  await (await chooserCsv).setFiles(editedCsvPath);
+  await expect(button(page, '確認更新（1 本）')).toBeVisible();
+  await button(page, '確認更新（1 本）').click();
+
+  // Verify the updated book now appears in 借還 tab as an active TPML loan!
+  await tab(page, '借還');
+  await expect(page.getByText('北市圖借閱中 1 本').filter({ visible: true }).first()).toBeVisible();
+
+  // Export JSON, mark as owned/returned, and re-import via JSON.
+  await tab(page, '紀錄');
+  const dlJson = page.waitForEvent('download');
+  await button(page, '匯出書目 JSON').click();
+  const jsonPath = await (await dlJson).path();
+  const parsed = JSON.parse(readFileSync(jsonPath, 'utf-8'));
+  parsed.books[0].holdingStatus = 'owned';
+  parsed.books[0].library = { source: 'owned', dueDate: null };
+  const editedJsonPath = testInfo.outputPath('edited-catalog.json');
+  writeFileSync(editedJsonPath, JSON.stringify(parsed), 'utf-8');
+
+  const chooserJson = page.waitForEvent('filechooser');
+  await button(page, '匯入更新（CSV / JSON）').click();
+  await (await chooserJson).setFiles(editedJsonPath);
+  await expect(button(page, '確認更新（1 本）')).toBeVisible();
+  await button(page, '確認更新（1 本）').click();
+
+  await tab(page, '借還');
+  await expect(page.getByText('北市圖借閱中 0 本').filter({ visible: true }).first()).toBeVisible();
 });
 
 

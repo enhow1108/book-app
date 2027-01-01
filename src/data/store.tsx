@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { RestorePlan } from './backup';
+import type { CatalogUpdatePlan } from './catalog-batch';
 import { loadSaved, saveChanges } from './database';
 import type { Changes, Row, Table } from './database-types';
 import { newestFirst, toDayKey } from './dates';
@@ -109,6 +110,8 @@ type Store = {
   undoImport: (id: string) => void;
   /** Adds back what a backup file has and the app doesn't. */
   restoreBackup: (plan: RestorePlan) => void;
+  /** Batch-updates existing books from an edited CSV or JSON catalog export, syncing only changed books. */
+  applyCatalogUpdate: (plan: CatalogUpdatePlan) => void;
   /**
    * Settings kept by the cloud sync (meta keys starting with `sync.`): loaded at startup, then kept up to date
    * in place. Saving them doesn't redraw the app, since the sync saves them after nearly every change.
@@ -765,6 +768,13 @@ export function StoreProvider({ children: content }: { children: ReactNode }) {
         );
       }),
     restoreBackup: (plan) => setState(plan.apply),
+    applyCatalogUpdate: (plan) => {
+      if (plan.updates.size === 0) return;
+      setState((s) => ({
+        ...s,
+        books: s.books.map((b) => plan.updates.get(b.id) ?? b),
+      }));
+    },
     syncMeta: syncMeta.current,
     saveSyncMeta: (meta) => {
       Object.assign(syncMeta.current, meta);

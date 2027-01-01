@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button, Field } from '@/components/form';
 import { BackupPanel } from '@/components/backup-panel';
+import { CatalogBatchPanel } from '@/components/catalog-batch-panel';
 import { ImportPanel } from '@/components/import-panel';
 import { LanguageAutoClassifier, MonthlyLanguageStats } from '@/components/monthly-language-stats';
 import { ThemedText } from '@/components/themed-text';
@@ -162,6 +163,7 @@ export default function HistoryScreen() {
           )}
 
           {library.length > 0 ? <LanguageAutoClassifier /> : null}
+          <CatalogBatchPanel />
           <ImportPanel />
           <BackupPanel />
         </ScrollView>
